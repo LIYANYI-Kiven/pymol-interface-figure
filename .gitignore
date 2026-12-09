@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.eggs/
+.pytest_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Rendered intermediates and outputs
+**/_work/
+**/demo_output/
+*.png
+*.tiff
+*.tif
+*.pdf
+*.svg
+!docs/**/*.svg
+
+# PyMOL temporaries
+*.pse
+*.pdb
+*.cif
+*.mol2
+!examples/demo_data/demo.pdb
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

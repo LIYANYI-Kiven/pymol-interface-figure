@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pymol-if"
+version = "0.1.0"
+description = "Configurable PyMOL + PIL protein-interface figure framework"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+dependencies = [
+  "numpy",
+  "scipy",
+  "pillow",
+  "matplotlib",
+]
+
+[project.optional-dependencies]
+pymol = ["pymol-open-source"]
+
+[project.scripts]
+pymol-if = "pymol_if.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

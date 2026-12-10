@@ -13,6 +13,8 @@ import os
 import numpy as np
 from scipy.spatial import cKDTree
 
+from .classify import KIND_RANK, TYPED_KINDS
+
 
 @dataclass(frozen=True)
 class Contact:
@@ -21,7 +23,8 @@ class Contact:
     partner_resi: int
     partner_atom: str
     distance: float
-    kind: str                      # one of salt/polar/hydrophobic/clash/other
+    # one of salt/hbond/polar_o/hydrophobic/vdw/clash/other (or legacy 'polar')
+    kind: str
 
     @property
     def pair(self) -> Tuple[int, int]:
@@ -34,13 +37,32 @@ class ContactTable:
 
     @classmethod
     def read(cls, path: str, columns: Dict[str, str],
-             aliases: Dict[str, str], delimiter: str = "\t") -> "ContactTable":
+             aliases: Dict[str, str], delimiter: str = "\t",
+             analysis=None) -> "ContactTable":
+        """Read a contact table.
+
+        With ``analysis.classify_from_atoms`` enabled, the interaction class is
+        derived from residue/atom names and distance instead of the ``kind``
+        column; the class column is then ignored. Without it, behaviour is the
+        original five-class alias mapping.
+        """
         out: List[Contact] = []
         with open(path, newline="", encoding="utf-8-sig") as fh:
-            reader = csv.DictReader(fh, delimiter=delimiter)
-            for row in reader:
-                try:
-                    raw_kind = row[columns["kind"]]
+            rows = list(csv.DictReader(fh, delimiter=delimiter))
+        classified = None
+        if analysis is not None and getattr(analysis, "classify_from_atoms", False):
+            from .classify import classify_rows
+            acols = dict(analysis.atom_columns)
+            acols.setdefault("distance", columns["distance"])
+            classified = classify_rows(rows, acols, analysis.thresholds,
+                                       analysis.positive_atoms or None,
+                                       analysis.negative_atoms or None)
+        for i, row in enumerate(rows):
+            try:
+                raw_kind = row[columns["kind"]]
+                if classified is not None:
+                    kind = classified[i]
+                else:
                     kind = aliases.get(raw_kind, "other")
                     # A row may carry several ';' separated annotations; give
                     # the strongest canonical type precedence.
@@ -50,16 +72,16 @@ class ContactTable:
                             cand = aliases[token]
                             if _rank(cand) < _rank(kind):
                                 kind = cand
-                    out.append(Contact(
-                        bait_resi=int(row[columns["bait_resi"]]),
-                        bait_atom=row[columns["bait_atom"]],
-                        partner_resi=int(row[columns["partner_resi"]]),
-                        partner_atom=row[columns["partner_atom"]],
-                        distance=float(row[columns["distance"]]),
-                        kind=kind,
-                    ))
-                except (KeyError, ValueError):
-                    continue
+                out.append(Contact(
+                    bait_resi=int(row[columns["bait_resi"]]),
+                    bait_atom=row[columns["bait_atom"]],
+                    partner_resi=int(row[columns["partner_resi"]]),
+                    partner_atom=row[columns["partner_atom"]],
+                    distance=float(row[columns["distance"]]),
+                    kind=kind,
+                ))
+            except (KeyError, ValueError):
+                continue
         return cls(out)
 
     def within(self, lo: int, hi: int) -> List[Contact]:
@@ -67,13 +89,12 @@ class ContactTable:
 
     def typed(self, contacts: Optional[Iterable[Contact]] = None) -> List[Contact]:
         src = self.contacts if contacts is None else contacts
-        return [c for c in src if c.kind != "other"]
+        return [c for c in src if c.kind in TYPED_KINDS or c.kind == "polar"]
 
     def best_per_pair(self, contacts: Optional[Iterable[Contact]] = None,
                       rank: Optional[Dict[str, int]] = None) -> List[Contact]:
         """Collapse atom rows to one representative per residue pair."""
-        rank = rank or {"salt": 0, "polar": 1, "hydrophobic": 2,
-                        "clash": 3, "other": 4}
+        rank = rank or dict(KIND_RANK, polar=1)
         src = self.contacts if contacts is None else contacts
         best: Dict[Tuple[int, int], Tuple[Tuple[int, float], Contact]] = {}
         for c in src:
@@ -89,8 +110,9 @@ class ContactTable:
 
 
 def _rank(kind: str) -> int:
-    return {"salt": 0, "polar": 1, "hydrophobic": 2, "clash": 3,
-            "other": 4}.get(kind, 9)
+    if kind == "polar":          # legacy alias, ranked like hbond
+        return 1
+    return KIND_RANK.get(kind, 9)
 
 
 class AtomIndex:

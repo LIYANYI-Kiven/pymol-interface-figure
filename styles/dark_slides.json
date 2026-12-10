@@ -10,9 +10,28 @@
   "partner_ink": "#A6D3F0",
   "salt": "#E69B00",
   "polar": "#C2185B",
+  "hbond": "#C2185B",
+  "polar_o": "#7A4FA8",
   "hydrophobic": "#D97310",
+  "vdw": "#2A8FA8",
   "clash": "#B71C1C",
   "other": "#9E9E9E",
+  "bond_widths": {
+    "salt": 7,
+    "polar": 6,
+    "hbond": 7,
+    "polar_o": 5,
+    "hydrophobic": 4,
+    "vdw": 5,
+    "clash": 5,
+    "other": 3
+  },
+  "core_kinds": [
+    "salt",
+    "polar",
+    "hbond",
+    "polar_o"
+  ],
   "background": "#12151A",
   "text": "#F2F4F7",
   "muted": "#B7BFCA",

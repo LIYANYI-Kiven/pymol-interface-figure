@@ -5,13 +5,21 @@
     "complex_name": "Synthetic complex",
     "bait_name": "Synthetic protein B",
     "partner_name": "Synthetic protein A",
-    "confidence": {"iptm": 0.82, "ptm": 0.86},
+    "confidence": {
+      "iptm": 0.82,
+      "ptm": 0.86
+    },
     "confidence_cutoff": 0.75,
-    "region_annotations": {"R1": "Demo domain 1", "R2": "Demo domain 2"},
-    "notes": ["All names and coordinates in this demo are synthetic."]
+    "region_annotations": {
+      "R1": "Demo domain 1",
+      "R2": "Demo domain 2"
+    },
+    "notes": [
+      "All names and coordinates in this demo are synthetic."
+    ]
   },
   "style": {
-    "name": "typed_bonds",
+    "name": "refined_contacts",
     "bait": "#DB8FAC",
     "partner": "#7FA9C9",
     "bait_pale": "#EFD0DD",
@@ -22,9 +30,25 @@
     "partner_ink": "#4A7EA0",
     "salt": "#E69B00",
     "polar": "#C2185B",
+    "hbond": "#C2185B",
+    "polar_o": "#7A4FA8",
     "hydrophobic": "#D97310",
+    "vdw": "#2A8FA8",
     "clash": "#B71C1C",
     "other": "#9E9E9E",
+    "bond_widths": {
+      "salt": 7,
+      "hbond": 7,
+      "vdw": 5,
+      "polar_o": 5,
+      "hydrophobic": 4,
+      "other": 3
+    },
+    "core_kinds": [
+      "salt",
+      "hbond",
+      "polar_o"
+    ],
     "background": "#FFFFFF",
     "text": "#28282C",
     "muted": "#606068",
@@ -59,23 +83,41 @@
     "show_overview": true,
     "show_pair_table": true,
     "show_legend": true,
+    "per_chain_label_cap": 0,
     "label_style": "stroked",
     "label_stroke_width": 2,
     "overview_auto_crop": true,
-    "overview_crop_margin": 0.04,
-    "legend_bonds": ["salt", "polar", "hydrophobic"],
-    "legend_labels": {},
-    "per_chain_label_cap": 0,
+    "overview_crop_margin": 0.03,
+    "overview_crop": null,
+    "legend_bonds": [
+      "salt",
+      "hbond",
+      "vdw",
+      "polar_o",
+      "hydrophobic"
+    ],
+    "legend_labels": {
+      "polar_o": "Polar (other)",
+      "vdw": "van der Waals"
+    },
     "font_title": 52,
     "font_caption": 34,
-    "font_label": 22,
+    "font_label": 17,
     "font_legend": 32,
     "font_key": 38,
     "font_pair": 17,
     "prefix": "Demo_Typed_Bonds",
-    "title": "Synthetic demo - typed interactions",
+    "title": "Synthetic demo - refined interaction classes",
     "region_colors": {},
     "typed_only": true
+  },
+  "analysis": {
+    "classify_from_atoms": true,
+    "hydrogen_proxy_note": "This model has no hydrogens; hydrogen bonds are heavy-atom donor-acceptor proxies, not D-H...A geometries.",
+    "partner_annotation": true,
+    "partner_annotation_label": "Partner residues",
+    "pair_table_columns": 3,
+    "region_partition_note": "The panels describe the bait chain only; partner residues engaged in each panel are listed beneath its heading."
   },
   "regions": [
     {

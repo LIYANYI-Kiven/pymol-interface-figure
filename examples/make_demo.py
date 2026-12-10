@@ -67,13 +67,23 @@ def write_pdb(residues, path):
 def build_contacts(res_b, res_a, path):
     """Generate a synthetic typed-contact table between two helices."""
     rows = []
-    kinds = ["salt", "polar", "hydrophobic", "other"]
+    # Synthetic chemistry annotations, chosen so the demo exercises all five
+    # typed classes. They are independent of the toy PDB residue names.
+    templates = [
+        ("LYS", "NZ", "ASP", "OD1", 2.8, "salt"),
+        ("SER", "OG", "GLN", "OE1", 3.1, "hbond"),
+        ("LEU", "CD1", "VAL", "CG1", 4.2, "hydrophobic"),
+        ("ALA", "CB", "ALA", "O", 3.5, "vdw"),
+        ("ALA", "N", "ALA", "O", 3.9, "polar_o"),
+    ]
     for i, (rb, ra) in enumerate(zip(res_b[:18], res_a[:18])):
-        kind = kinds[i % len(kinds)]
+        bresn, ba, presn, pa, dist, kind = templates[i % len(templates)]
         rows.append({
-            "bait_chain": "B", "bait_resi": rb[1], "bait_atom": "CA",
-            "partner_chain": "A", "partner_resi": ra[1], "partner_atom": "CA",
-            "distance": f"{2.6 + (i % 7) * 0.22:.2f}",
+            "bait_chain": "B", "bait_resi": rb[1], "bait_atom": ba,
+            "bait_resn": bresn, "bait_element": ba[0],
+            "partner_chain": "A", "partner_resi": ra[1], "partner_atom": pa,
+            "partner_resn": presn, "partner_element": pa[0],
+            "distance": f"{dist:.2f}",
             "kind": kind,
         })
     with open(path, "w", newline="", encoding="utf-8") as fh:
@@ -95,8 +105,32 @@ def main():
     config = {
         "structure": "demo_data/demo.pdb",
         "contacts": "demo_data/demo_contacts.tsv",
-        "style": json.load(open(os.path.join(ROOT, "styles", "typed_bonds.json"),
+        "meta": {
+            "complex_name": "Synthetic complex",
+            "bait_name": "Synthetic protein B",
+            "partner_name": "Synthetic protein A",
+            "confidence": {"iptm": 0.82, "ptm": 0.86},
+            "confidence_cutoff": 0.75,
+            "region_annotations": {"R1": "Demo domain 1",
+                                   "R2": "Demo domain 2"},
+            "notes": ["All names and coordinates in this demo are synthetic."],
+        },
+        "style": json.load(open(os.path.join(ROOT, "styles", "refined_contacts.json"),
                                 encoding="utf-8")),
+        "analysis": {
+            "classify_from_atoms": True,
+            "hydrogen_proxy_note": (
+                "This model has no hydrogens; hydrogen bonds are heavy-atom "
+                "donor-acceptor proxies, not D-H...A geometries."
+            ),
+            "partner_annotation": True,
+            "partner_annotation_label": "Partner residues",
+            "pair_table_columns": 3,
+            "region_partition_note": (
+                "The panels describe the bait chain only; partner residues "
+                "engaged in each panel are listed beneath its heading."
+            ),
+        },
         "regions": [
             {"id": "R1", "label": "Synthetic region 1", "lo": 10, "hi": 18,
              "chain_b": "B", "chain_a": "A"},
@@ -110,7 +144,7 @@ def main():
         "inset_wh": [900, 520],
         "list_width": 460,
         "prefix": "Demo_Typed_Bonds",
-        "title": "Synthetic demo - typed interactions",
+        "title": "Synthetic demo - refined interaction classes",
     })
     with open(os.path.join(ROOT, "examples", "demo_config.json"), "w",
               encoding="utf-8") as fh:

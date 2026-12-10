@@ -22,6 +22,8 @@ class AuditReport:
     kind_counts: Dict[str, int]
     interface_residues: List[int]
     clusters: List[List[int]]
+    partner_residues: List[int] = field(default_factory=list)
+    partner_clusters: List[List[int]] = field(default_factory=list)
     regions: List[dict] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
 
@@ -33,6 +35,9 @@ class AuditReport:
             "kinds": dict(self.kind_counts),
             "interface_residues": self.interface_residues,
             "native_clusters": [[c[0], c[-1], len(c)] for c in self.clusters],
+            "partner_residues": self.partner_residues,
+            "partner_clusters": [[c[0], c[-1], len(c)]
+                                 for c in self.partner_clusters],
             "regions": self.regions,
             "warnings": self.warnings,
         }
@@ -43,7 +48,14 @@ class AuditReport:
             "Kinds: " + ", ".join(f"{k}={v}" for k, v in sorted(self.kind_counts.items())),
             f"Interface residues: {len(self.interface_residues)}",
             f"Native clusters (max sequence gap {self.gap}): {len(self.clusters)}",
+            (f"Partner-side interface residues: {len(self.partner_residues)}, "
+             f"native clusters: {len(self.partner_clusters)}"),
         ]
+        if self.partner_clusters:
+            preview = ", ".join(f"{c[0]}-{c[-1]}"
+                                for c in self.partner_clusters[:8])
+            out.append(f"  partner clusters: {preview}"
+                       + (" ..." if len(self.partner_clusters) > 8 else ""))
         for i, c in enumerate(self.clusters, 1):
             out.append(f"  C{i}: {c[0]}-{c[-1]} ({len(c)} residues)")
         if self.regions:
@@ -63,10 +75,14 @@ class AuditReport:
 def audit_config(config, gap: int = 8) -> AuditReport:
     """Analyse the contact table and compare declared regions to native clusters."""
     from .data import ContactTable, cluster_region_ids
-    table = ContactTable.read(config.contacts, config.columns, config.kind_aliases)
+    analysis = getattr(config, "analysis", None)
+    table = ContactTable.read(config.contacts, config.columns, config.kind_aliases,
+                              analysis=analysis)
     contacts = table.contacts
     ids = sorted({c.bait_resi for c in contacts})
     clusters = cluster_region_ids(ids, gap)
+    pids = sorted({c.partner_resi for c in contacts})
+    pclusters = cluster_region_ids(pids, gap)
     kinds = Counter(c.kind for c in contacts)
     report = AuditReport(
         gap=gap,
@@ -75,6 +91,8 @@ def audit_config(config, gap: int = 8) -> AuditReport:
         kind_counts=dict(kinds),
         interface_residues=ids,
         clusters=clusters,
+        partner_residues=pids,
+        partner_clusters=pclusters,
     )
 
     for region in config.regions:
@@ -88,6 +106,7 @@ def audit_config(config, gap: int = 8) -> AuditReport:
             "hi": region.hi,
             "n_contacts": len(subset),
             "n_typed": len(table.typed(subset)),
+            "n_partner_residues": len({c.partner_resi for c in subset}),
             "native_clusters": [[c[0], c[-1]] for c in covered],
         })
         if len(covered) > 1:
@@ -107,6 +126,29 @@ def audit_config(config, gap: int = 8) -> AuditReport:
             f"{len(uncovered)} interface residue(s) are outside every declared "
             f"region (e.g. {uncovered[:8]}); they will not appear in any panel."
         )
+
+    if config.regions and len(pclusters) > len(config.regions):
+        report.warnings.append(
+            f"Partner side has {len(pclusters)} native clusters but only "
+            f"{len(config.regions)} panel(s) are declared. The panels describe "
+            f"the bait chain; do not read them as partner-side segments. Enable "
+            f"analysis.partner_annotation to report the partner residues "
+            f"engaged in each panel."
+        )
+    if analysis is not None and analysis.classify_from_atoms:
+        missing = ({"bait_resn", "bait_atom", "partner_resn", "partner_atom"}
+                   - set(analysis.atom_columns))
+        if missing:
+            report.warnings.append(
+                "classify_from_atoms is enabled but analysis.atom_columns lacks "
+                f"{sorted(missing)}; affected rows fall back to 'other'."
+            )
+        if not analysis.hydrogen_proxy_note:
+            report.warnings.append(
+                "Geometry classification assigns hydrogen bonds from heavy-atom "
+                "proxies; supply analysis.hydrogen_proxy_note so the caption "
+                "states this limitation explicitly."
+            )
 
     meta = config.meta
     if not meta.bait_name or not meta.partner_name:

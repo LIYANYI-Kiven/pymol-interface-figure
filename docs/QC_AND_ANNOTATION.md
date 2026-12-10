@@ -2,7 +2,8 @@
 
 This document records the failure modes found while applying the framework to
 an AlphaFold complex with a saved PyMOL session, and the guardrails added in
-v0.2.0. They are **workflow** problems, not rendering-parameter problems: the
+v0.2.0 and v0.3.0. They are **workflow** problems, not rendering-parameter
+problems: the
 figure can look perfect while being scientifically mislabelled.
 
 ## Failure modes and countermeasures
@@ -18,6 +19,9 @@ figure can look perfect while being scientifically mislabelled.
 | `cmd.zoom()` had no effect on a saved PSE in headless `-cq` mode | Overview too small; camera appeared locked | `overview_auto_crop` / `overview_crop` crop the render and remap dashed-box coordinates |
 | Opaque white label boxes hid a dense interface | Sticks obscured | `label_style: stroked`, `label_stroke_width`, smaller `font_label` |
 | Low model confidence (e.g. ipTM 0.25) not stated | Putative model presented as fact | `meta.confidence` + `confidence_cutoff` automatically append "putative" to the caption; `audit` warns when confidence is missing |
+| A generic "polar contact" label lumped together salt bridges, H-bonds and apolar contacts | Chemically distinct interactions conflated | Seven mutually exclusive geometry classes with configurable thresholds; `analysis.hydrogen_proxy_note` states the heavy-atom limitation |
+| Bait-side panels were read as if the partner also had exactly four regions | False biological claim | `audit` reports partner-side native clusters and warns when they outnumber the panels; `analysis.partner_annotation` lists the partner residues per panel |
+| A dense pair list ran into the fixed bottom legend | Unreadable panel | `analysis.pair_table_columns` splits the list; the in-panel key wraps and the list stops above it |
 
 ## Pre-flight audit
 
@@ -33,10 +37,10 @@ appropriate for the case that motivated this check; 2 is a stricter default).
 The report contains:
 
 - contact-row count, typed count and kind distribution;
-- all interface residue IDs;
-- native clusters as `[first, last, n]`;
-- for each declared region: contact rows, typed rows and how many native
-  clusters it covers;
+- all interface residue IDs on both chains;
+- native clusters on both chains as `[first, last, n]`;
+- for each declared region: contact rows, typed rows, partner-residue count
+  and how many bait-side native clusters it covers;
 - warnings.
 
 Interpreting the warnings:
@@ -47,6 +51,11 @@ Interpreting the warnings:
 - `outside every declared region` — those residues will not be shown. Either
   add a panel or state explicitly that they are treated as minor contacts.
 - `no meta.region_annotations entry` — the domain identity is not recorded.
+- `Partner side has N native clusters but only M panel(s)` — the panels are a
+  **bait-side** presentation choice. Do not describe the partner as having the
+  same number of segments; enable `analysis.partner_annotation` instead.
+- `classify_from_atoms is enabled but analysis.atom_columns lacks ...` — the
+  affected rows fall back to `other`; check your column mapping.
 - `Low model confidence ...` — supply `meta.caveat` or accept the automatic
   "putative" wording.
 
@@ -71,6 +80,25 @@ preset. Put it in `meta` next to the data it describes:
 If a domain call is based on sequence motifs, record the motifs and residue
 numbers in `meta.notes` so the reader can verify it. The framework will render
 the text you give it; it cannot detect a biologically wrong label.
+
+## Hydrogen-bond proxies and the refined taxonomy
+
+Most predicted and many experimental models contain no hydrogens. A hydrogen
+bond can then only be reported as a **heavy-atom donor–acceptor proximity**
+(≤3.5 Å by default), never as a D–H···A geometry. When
+`analysis.classify_from_atoms` is enabled:
+
+- one mutually exclusive label is assigned per atom pair;
+- assignment order: clash → salt → H-bond → hydrophobic → van der Waals →
+  other polar → other;
+- display order (which colour wins for a residue pair): salt → H-bond → other
+  polar → hydrophobic → van der Waals → clash → other;
+- `clash` and `other` are excluded from typed panels;
+- `analysis.hydrogen_proxy_note` must state the limitation in the caption, and
+  `analysis.region_partition_note` should describe any display merge.
+
+Do not write "D–H···A" or "hydrogen bond confirmed" in a caption derived from a
+hydrogen-less model.
 
 ## Legend and caption consistency
 
@@ -128,5 +156,10 @@ Before exporting a figure intended for a manuscript:
 3. Confirm each region's domain annotation against sequence/motif evidence.
 4. Confirm every drawn bond class appears in the legend with the right colour.
 5. Confirm low-confidence models are labelled putative.
-6. Inspect the footer at full resolution; captions grow with the number of
-   metadata lines and may need a larger canvas.
+6. If geometry classification is on, confirm the caption states that H-bonds
+   are heavy-atom proxies and that thresholds match the intended analysis.
+7. Confirm the partner-side cluster count is reported and that the panels are
+   not described as partner-side segments.
+8. Inspect the footer and every panel at full resolution; captions grow with
+   the number of metadata lines and dense pair lists may need
+   `pair_table_columns: 3`.

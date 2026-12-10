@@ -63,6 +63,7 @@ PRESETS = {
         partner_pale="#CFCFCF", bait_ghost="#D0D0D0", partner_ghost="#BDBDBD",
         bait_ink="#555555", partner_ink="#333333",
         salt="#111111", polar="#444444", hydrophobic="#777777",
+        hbond="#444444", polar_o="#666666", vdw="#888888",
         clash="#999999", other="#BBBBBB",
         context_opacity=0.22, show_bonds=True, font_pair=18,
     ),
@@ -86,6 +87,30 @@ PRESETS = {
         title="Predicted interface - enlarged overview",
         overview_auto_crop=True, overview_crop_margin=0.03,
         overview_wh=[2800, 2800], typed_only=True,
+    ),
+    # Refined five-class taxonomy. Pair these with an `analysis` block that
+    # enables classify_from_atoms and states the H-bond proxy limitation.
+    "refined_contacts": dict(
+        name="refined_contacts", prefix="Figure_Refined_Contacts",
+        title="Predicted interface - refined interaction classes",
+        typed_only=True, label_style="stroked", label_stroke_width=2,
+        font_label=17, overview_auto_crop=True, overview_crop_margin=0.03,
+        legend_bonds=["salt", "hbond", "vdw", "polar_o", "hydrophobic"],
+        legend_labels={"polar_o": "Polar (other)", "vdw": "van der Waals"},
+        core_kinds=["salt", "hbond", "polar_o"],
+        bond_widths={"salt": 7, "hbond": 7, "vdw": 5,
+                     "polar_o": 5, "hydrophobic": 4, "other": 3},
+    ),
+    "partner_annotated": dict(
+        name="partner_annotated", prefix="Figure_Partner_Annotated",
+        title="{complex_name} interface - {bait_name} / {partner_name}",
+        typed_only=True, label_style="stroked", label_stroke_width=2,
+        font_label=17, list_width=900, overview_auto_crop=True,
+        legend_bonds=["salt", "hbond", "vdw", "polar_o", "hydrophobic"],
+        legend_labels={"polar_o": "Polar (other)", "vdw": "van der Waals"},
+        core_kinds=["salt", "hbond", "polar_o"],
+        region_colors={"R1": "#B06A88", "R2": "#7B5EA7",
+                       "R3": "#3D8C8C", "R4": "#C08A2E"},
     ),
 }
 

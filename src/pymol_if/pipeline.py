@@ -79,8 +79,9 @@ def _atom_xyz(cmd, chain: str, resi: int, atom: str):
 
 _BOND_LABELS = {
     "salt": "Salt bridge", "polar": "Polar contact",
-    "hydrophobic": "Hydrophobic", "clash": "Clash",
-    "other": "Other contact",
+    "hbond": "Hydrogen bond", "polar_o": "Polar (other)",
+    "hydrophobic": "Hydrophobic", "vdw": "van der Waals",
+    "clash": "Clash", "other": "Other contact",
 }
 
 
@@ -121,18 +122,70 @@ def caption_lines(config) -> List[str]:
                             for k, v in sorted(meta.region_annotations.items()))
     if annotations:
         lines.append(f"Region annotations: {annotations}.")
-    lines.append(meta.contact_cutoff_note or
-                 f"Interface definition: interchain heavy-atom distance <= "
-                 f"{style.distance_cutoff:.1f} A; typed bonds use salt <= 4.0 A, "
-                 f"polar <= 3.5 A and hydrophobic <= 4.5 A.")
+    analysis = getattr(config, "analysis", None)
+    if meta.contact_cutoff_note:
+        lines.append(meta.contact_cutoff_note)
+    elif analysis is not None and analysis.classify_from_atoms:
+        from .classify import thresholds_from
+        th = thresholds_from(analysis.thresholds)
+        lines.append(
+            f"Interface definition: interchain heavy-atom distance <= "
+            f"{style.distance_cutoff:.1f} A; mutually exclusive classes use "
+            f"salt <= {th['salt']:.1f} A, H-bond proxy <= {th['hbond']:.1f} A, "
+            f"hydrophobic <= {th['hydrophobic']:.1f} A, van der Waals within "
+            f"sum(radii)+{th['vdw_tolerance']:.1f} A, other polar <= "
+            f"{th['polar_o']:.1f} A; clash < {th['clash']:.1f} A."
+        )
+        if analysis.hydrogen_proxy_note:
+            lines.append(analysis.hydrogen_proxy_note)
+    else:
+        lines.append(
+            f"Interface definition: interchain heavy-atom distance <= "
+            f"{style.distance_cutoff:.1f} A; typed bonds use salt <= 4.0 A, "
+            f"polar <= 3.5 A and hydrophobic <= 4.5 A."
+        )
+    if analysis is not None and analysis.region_partition_note:
+        lines.append(analysis.region_partition_note)
     if meta.confidence:
         values = ", ".join(f"{k} {v:.2f}" for k, v in sorted(meta.confidence.items()))
         suffix = " The interface is therefore putative." if meta.is_putative() else ""
         lines.append(f"Model confidence: {values}.{suffix}")
     elif meta.caveat:
         lines.append(meta.caveat)
+    else:
+        lines.append(
+            "Model confidence: not supplied; this interface is a computational "
+            "prediction and requires experimental validation."
+        )
     lines.extend(meta.notes)
     return lines
+
+
+def wrap_words(text: str, measure, max_width: float,
+               max_lines: int = 3) -> List[str]:
+    """Greedy word wrap for canvas annotations. ``measure(str) -> pixels``."""
+    words = str(text).split()
+    if not words:
+        return []
+    lines: List[str] = []
+    cur = words[0]
+    for word in words[1:]:
+        candidate = f"{cur} {word}"
+        if measure(candidate) <= max_width:
+            cur = candidate
+        else:
+            lines.append(cur)
+            cur = word
+    if cur:
+        lines.append(cur)
+    if len(lines) <= max_lines:
+        return lines
+    kept = lines[:max_lines]
+    last = kept[-1]
+    while last and measure(last + "...") > max_width:
+        last = last[:-1].rstrip()
+    kept[-1] = last.rstrip(",") + "..."
+    return kept
 
 
 def _labels(projected, draw, font, image_wh, colour_map,
@@ -292,8 +345,8 @@ def render_figure(config, out_dir: str, work_dir: Optional[str] = None,
         if rd["bait_res"] or rd["partner_res"]:
             cmd.show("sticks", allsel)
             cmd.set("stick_radius", style.stick_radius, allsel)
-        core_b = {c.bait_resi for c in rd["links"] if c.kind in ("salt", "polar")}
-        core_a = {c.partner_resi for c in rd["links"] if c.kind in ("salt", "polar")}
+        core_b = {c.bait_resi for c in rd["links"] if c.kind in style.core_kinds}
+        core_a = {c.partner_resi for c in rd["links"] if c.kind in style.core_kinds}
         if core_b:
             sel = f"chain {region.chain_b} and resi {_reslist(sorted(core_b))}"
             cmd.color_deep("BAIT", sel)
@@ -354,8 +407,7 @@ def render_figure(config, out_dir: str, work_dir: Optional[str] = None,
 
         for pa, pb, c in link_px:
             dashed_line(draw, pa, pb, style.bond_colour(c.kind),
-                        width={"salt": 7, "polar": 6, "hydrophobic": 4,
-                               "clash": 5, "other": 3}.get(c.kind, 4))
+                        width=style.bond_width(c.kind))
 
         colour_map = {"leader": (180, 180, 185), "label_bg": tuple(style.ink("background")),
                       "label_edge": (205, 205, 210)}
@@ -363,6 +415,7 @@ def render_figure(config, out_dir: str, work_dir: Optional[str] = None,
                 label_style=style.label_style,
                 stroke_width=style.label_stroke_width)
 
+        analysis = getattr(config, "analysis", None)
         annotation = config.meta.region_annotations.get(region.id, "")
         cap = f"{region.id}  {annotation or region.label} ({region.lo}-{region.hi})"
         if rd["links"]:
@@ -373,36 +426,90 @@ def render_figure(config, out_dir: str, work_dir: Optional[str] = None,
                                width=3)
         draw.text((28, 20), cap, fill=style.ink("text"), font=f_cap)
 
+        # Partner-side annotation: which partner residues engage this panel.
+        # Declared panels describe the bait chain only; the partner may have
+        # many more native clusters, so it is reported per panel instead of
+        # being forced into the same partition.
+        if (analysis is not None and analysis.partner_annotation
+                and rd["partner_res"]):
+            p_text = (f"{analysis.partner_annotation_label} "
+                      f"({len(rd['partner_res'])}): "
+                      f"{_reslist(rd['partner_res'])}")
+            f_p = _font(getattr(analysis, "partner_annotation_font", 19), False)
+            lines = wrap_words(p_text, lambda s: draw.textlength(s, font=f_p),
+                               iw - 60, max_lines=3)
+            box_h = 16 + max(1, len(lines)) * 27
+            draw.rounded_rectangle([14, 80, iw - 14, 80 + box_h], radius=5,
+                                   fill=tuple(style.ink("background")),
+                                   outline=style.ink("partner_ink"), width=2)
+            for j, line in enumerate(lines):
+                draw.text((24, 90 + j * 27), line,
+                          fill=style.ink("partner_ink"), font=f_p)
+
         board = Image.new("RGB", (iw + style.list_width, ih), style.ink("background"))
         board.paste(img, (0, 0))
         bd = ImageDraw.Draw(board)
-        half = (style.list_width - 24) // 2
+
+        # Bond key inside the side table. Wrap it onto several rows when a
+        # refined taxonomy has more classes than the table width can hold,
+        # and keep the pair list strictly above it.
+        key_rows: List[List[Tuple[str, tuple, str]]] = []
+        cur_row: List[Tuple[str, tuple, str]] = []
+        row_w = 0
+        for item in legend_items(style):
+            need = int(bd.textlength(item[0], font=f_note)) + 66
+            if cur_row and row_w + need > style.list_width - 28:
+                key_rows.append(cur_row)
+                cur_row, row_w = [], 0
+            cur_row.append(item)
+            row_w += need
+        if cur_row:
+            key_rows.append(cur_row)
+        key_top = ih - 16 - len(key_rows) * 30
 
         def short(chain, resi):
             return (atoms.resname(chain, resi)[:3].upper() or "X") + str(resi)
 
         if style.show_pair_table and rd["links"]:
             links = rd["links"]
-            mid = (len(links) + 1) // 2
-            for col, chunk in enumerate((links[:mid], links[mid:])):
-                x0 = iw + 6 + col * half
-                bd.rounded_rectangle([x0, 14, x0 + half - 12, 62], radius=6,
+            ncols = max(1, min(4, int(getattr(analysis, "pair_table_columns", 2))))
+            col_w = (style.list_width - 24 - (ncols - 1) * 6) // ncols
+            n_per = (len(links) + ncols - 1) // ncols
+            for col in range(ncols):
+                chunk = links[col * n_per:(col + 1) * n_per]
+                if not chunk:
+                    continue
+                x0 = iw + 6 + col * (col_w + 6)
+                bd.rounded_rectangle([x0, 14, x0 + col_w - 6, 62], radius=6,
                                      fill=style.ink("muted"))
-                bd.text((x0 + 10, 22), f"Pairs ({len(links)}) [{col + 1}/2]",
-                        fill=style.ink("background"), font=f_head)
+                head_text = f"Pairs ({len(links)}) [{col + 1}/{ncols}]"
+                head_font = f_head
+                if bd.textlength(head_text, font=head_font) > col_w - 18:
+                    head_text = f"{len(links)} [{col + 1}/{ncols}]"
+                    head_font = f_note
+                if bd.textlength(head_text, font=head_font) > col_w - 18:
+                    head_text = f"{col + 1}/{ncols}"
+                    head_font = f_note
+                bd.text((x0 + 10, 22), head_text,
+                        fill=style.ink("background"), font=head_font)
                 for i, c in enumerate(chunk):
                     cy = 74 + i * 33
-                    if cy > ih - 96:
+                    if cy > key_top - 14:
                         break
                     bd.rounded_rectangle([x0 + 4, cy + 2, x0 + 14, cy + 22],
                                          radius=2, fill=style.bond_colour(c.kind))
                     bd.text((x0 + 22, cy),
                             f"{short(region.chain_b, c.bait_resi)}-{short(region.chain_a, c.partner_resi)}  {c.distance:.2f}",
                             fill=style.ink("text"), font=f_pair)
-            tx = iw + 18
-            for label, col, _kind in legend_items(style):
-                bd.text((tx, ih - 66), label, fill=col, font=f_note)
-                tx += int(bd.textlength(label, font=f_note)) + 18
+        for r, items in enumerate(key_rows):
+            tx, ly = iw + 18, key_top + r * 30
+            for label, col, _kind in items:
+                bd.text((tx, ly), label, fill=col, font=f_note)
+                tx += int(bd.textlength(label, font=f_note)) + 12
+                for x in range(tx, tx + 44, 12):
+                    bd.line([(x, ly + 16), (min(x + 7, tx + 44), ly + 16)],
+                            fill=col, width=4)
+                tx += 54
         insets.append(board)
 
     cmd.quit()
@@ -432,8 +539,18 @@ def render_figure(config, out_dir: str, work_dir: Optional[str] = None,
     n = len(insets)
     inset_col_h = n * ih + (n - 1) * gap
     captions = caption_lines(config) if style.show_legend else []
-    footer_h = 36 + (46 if style.show_legend else 0) + len(captions) * 38 + 24
     cw = margin + ow + gap_col + iw + style.list_width + margin
+    # Footer captions wrap to the canvas width; the canvas grows accordingly.
+    f_cap2 = _font(style.font_caption, bold=False)
+    _probe = Image.new("RGB", (8, 8))
+    _pd = ImageDraw.Draw(_probe)
+    wrapped_captions: List[str] = []
+    for line in captions:
+        wrapped_captions.extend(wrap_words(
+            line, lambda s: _pd.textlength(s, font=f_cap2),
+            cw - 2 * margin, max_lines=8))
+    footer_h = (36 + (46 if style.show_legend else 0)
+                + len(wrapped_captions) * 38 + 24)
     ch = title_h + margin + max(oh, inset_col_h) + footer_h
     canvas = Image.new("RGB", (cw, ch), style.ink("background"))
     cd = ImageDraw.Draw(canvas)
@@ -457,7 +574,6 @@ def render_figure(config, out_dir: str, work_dir: Optional[str] = None,
     # user-supplied metadata, never from hardcoded protein names or bond hues.
     ly = title_h + margin + max(oh, inset_col_h) + 18
     f_leg = _font(style.font_legend)
-    f_cap2 = _font(style.font_caption, bold=False)
     if style.show_legend:
         cx = margin
         bait_chain = config.regions[0].chain_b if config.regions else "B"
@@ -477,7 +593,7 @@ def render_figure(config, out_dir: str, work_dir: Optional[str] = None,
                         fill=col, width=5)
             cx += 96
         ly += 46
-    for line in captions:
+    for line in wrapped_captions:
         cd.text((margin, ly), line, fill=style.ink("muted"), font=f_cap2)
         ly += 38
 
@@ -526,7 +642,8 @@ def _region_ink(style, region_id: str):
 def _rows_for_region(config, region):
     from .data import ContactTable
     if not hasattr(config, "_contact_cache"):
-        table = ContactTable.read(config.contacts, config.columns, config.kind_aliases)
+        table = ContactTable.read(config.contacts, config.columns, config.kind_aliases,
+                                  analysis=getattr(config, "analysis", None))
         config._contact_cache = table.contacts
     return [c for c in config._contact_cache
             if region.lo <= c.bait_resi <= region.hi]

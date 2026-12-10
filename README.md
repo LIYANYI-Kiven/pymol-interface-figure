@@ -14,7 +14,7 @@ residue, chain or project-specific data is bundled**.
 
 - Data-agnostic: chain IDs, residue ranges, contact-file columns, colours and
   titles all come from a JSON config.
-- Ten bundled style presets, from pastel journal layouts to grey-scale print,
+- Twelve bundled style presets, from pastel journal layouts to grey-scale print,
   dark slides and annotation-heavy figures.
 - A `meta` block for protein display names, domain annotations, model
   confidence and caption notes. Captions and legends are generated from it and
@@ -23,12 +23,18 @@ residue, chain or project-specific data is bundled**.
   clusters and flags merges, uncovered residues and missing metadata.
 - Crop-to-content overview for saved PSE sessions whose camera is locked in
   headless PyMOL; dashed region boxes are remapped with the crop.
+- Optional geometry-based classification into seven mutually exclusive classes
+  (salt bridge, heavy-atom H-bond proxy, other polar, hydrophobic, van der
+  Waals, clash, other) with user-defined thresholds and chemistry groups.
+- Per-panel partner-side residue annotation with automatic wrapping, so a bait
+  partition is never mistaken for a partner partition. Pair tables accept a
+  configurable column count to prevent overflow on dense panels.
 - Label styles `boxed` and `stroked` (no opaque boxes) with configurable size
   and stroke width.
 - PyMOL ray-traced structures with a translucent context cartoon; PIL-based
   vector overlays for dashed bonds, collision-aware labels and pair tables.
 - PNG / TIFF / PDF / SVG export at configurable DPI.
-- 18 unit tests plus a fully synthetic demo that runs end-to-end without any
+- 31 unit tests plus a fully synthetic demo that runs end-to-end without any
   external data.
 
 ## Install
@@ -63,13 +69,15 @@ pymol-if styles
 pymol-if scaffold --out DIR
 ```
 
-`audit` is a pre-flight QC step: it reports the native contact clusters found
-in your table, how they relate to the declared regions, and missing names,
-domain annotations or confidence values. `--strict` exits non-zero on warnings.
+`audit` is a pre-flight QC step: it reports native contact clusters on **both**
+chains, how the bait clusters relate to the declared regions, and missing names,
+domain annotations or confidence values. It warns when the partner side has
+more clusters than there are panels, so a bait-side display partition is never
+silently read as a partner-side partition. `--strict` exits non-zero on warnings.
 
 ## Configuration
 
-A config JSON has four top-level keys:
+A config JSON has five top-level keys (`analysis` is optional):
 
 ```json
 {
@@ -80,6 +88,9 @@ A config JSON has four top-level keys:
                  "confidence": {"iptm": 0.82},
                  "region_annotations": {"R1": "DNA-binding domain"} },
   "style":     { "... StyleConfig fields ..." },
+  "analysis":  { "classify_from_atoms": true,
+                 "hydrogen_proxy_note": "H-bonds are heavy-atom proxies.",
+                 "partner_annotation": true, "pair_table_columns": 3 },
   "regions":   [ { "id": "R1", "label": "Region 1", "lo": 10, "hi": 30,
                    "chain_b": "B", "chain_a": "A", "typed_only": false } ],
   "columns":   { "bait_chain": "bait_chain", "bait_resi": "bait_resi", "...": "..." },
@@ -90,7 +101,10 @@ A config JSON has four top-level keys:
 Relative paths are resolved against the config file directory. `columns` maps
 the roles the framework needs to whatever column names your contact table
 uses. `kind_aliases` maps your interaction-type strings to the canonical
-classes `salt`, `polar`, `hydrophobic`, `clash`, `other`.
+classes `salt`, `hbond`, `polar_o`, `hydrophobic`, `vdw`, `clash`, `other`
+(`polar` is kept as a legacy alias). When `analysis.classify_from_atoms` is
+enabled, the class is computed from residue names, atom names and distance
+instead of the `kind` column; see `docs/DATA_FORMAT.md`.
 
 See `docs/DATA_FORMAT.md`, `docs/STYLES.md` and, before any manuscript export,
 `docs/QC_AND_ANNOTATION.md` — the last one documents the naming, domain,
@@ -111,6 +125,8 @@ against.
 | `domain_annotated` | Typed bonds, per-region domain labels, cropped overview |
 | `plain_labels` | All contact residues, thin-stroke labels, no bond dashes |
 | `enlarged_overview` | Larger overview with automatic crop-to-content |
+| `refined_contacts` | Five-class refined bond key, thin labels, cropped overview |
+| `partner_annotated` | Refined key plus partner-side residue annotation layout |
 
 Regenerate them with `python examples/build_styles.py`. Presets are ordinary
 JSON; edit them directly or override their fields in your own config.

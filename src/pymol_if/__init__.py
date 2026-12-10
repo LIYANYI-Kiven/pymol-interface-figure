@@ -3,15 +3,21 @@
 The package turns a PyMOL session/PDB and a generic atomic-contact table into
 publication figures. It contains no hardcoded protein, residue or project data.
 """
-from .config import StyleConfig, Region, MetaConfig, FigureConfig
+from .config import StyleConfig, Region, MetaConfig, FigureConfig, AnalysisConfig
+from .classify import (KIND_RANK, KINDS, TYPED_KINDS,
+                       classify_atom_pair, classify_rows)
 from .data import Contact, ContactTable, AtomIndex, cluster_region_ids
 from .audit import AuditReport, audit_config
-from .pipeline import render_figure, render_all
+from .pipeline import (render_figure, render_all, legend_items,
+                       caption_lines, wrap_words)
 
 __all__ = [
-    "StyleConfig", "Region", "MetaConfig", "FigureConfig",
+    "StyleConfig", "Region", "MetaConfig", "FigureConfig", "AnalysisConfig",
+    "KIND_RANK", "KINDS", "TYPED_KINDS",
+    "classify_atom_pair", "classify_rows",
     "Contact", "ContactTable", "AtomIndex", "cluster_region_ids",
     "AuditReport", "audit_config",
-    "render_figure", "render_all",
+    "render_figure", "render_all", "legend_items", "caption_lines",
+    "wrap_words",
 ]
-__version__ = "0.2.0"
+__version__ = "0.3.0"

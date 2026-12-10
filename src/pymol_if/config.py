@@ -40,12 +40,24 @@ class StyleConfig:
     partner_ghost: str = "#C8DCEA"
     bait_ink: str = "#B06A88"
     partner_ink: str = "#4A7EA0"
-    # interaction bond colours
+    # Interaction bond colours. `polar` is retained for legacy three-class
+    # configs; refined figures use hbond / polar_o / vdw with a distinct hue.
     salt: str = "#E69B00"
     polar: str = "#C2185B"
-    hydrophobic: str = "#D97310"
+    hbond: str = "#C2185B"        # crimson - heavy-atom H-bond proxy
+    polar_o: str = "#7A4FA8"      # purple - other polar contact
+    hydrophobic: str = "#D97310"  # orange
+    vdw: str = "#2A8FA8"          # teal - van der Waals
     clash: str = "#B71C1C"
     other: str = "#9E9E9E"
+    bond_widths: Dict[str, int] = field(default_factory=lambda: {
+        "salt": 7, "polar": 6, "hbond": 7, "polar_o": 5,
+        "hydrophobic": 4, "vdw": 5, "clash": 5, "other": 3,
+    })
+    # Classes whose residue pair is drawn with a core stick in the inset.
+    core_kinds: List[str] = field(default_factory=lambda: [
+        "salt", "polar", "hbond", "polar_o",
+    ])
     # background and text
     background: str = "#FFFFFF"
     text: str = "#28282C"
@@ -111,7 +123,7 @@ class StyleConfig:
     def pymol_colours(self) -> Dict[str, Tuple[float, float, float]]:
         keys = ("bait", "partner", "bait_pale", "partner_pale",
                 "bait_ghost", "partner_ghost", "salt", "polar",
-                "hydrophobic", "clash", "other")
+                "hbond", "polar_o", "hydrophobic", "vdw", "clash", "other")
         return {k.upper(): _hx(getattr(self, k)) for k in keys}
 
     def ink(self, key: str) -> Tuple[int, int, int]:
@@ -121,8 +133,12 @@ class StyleConfig:
         return self.ink(key)
 
     def bond_colour(self, kind: str) -> Tuple[int, int, int]:
-        return self.ink(kind if kind in ("salt", "polar", "hydrophobic",
-                                         "clash", "other") else "other")
+        from .classify import KINDS
+        allowed = set(KINDS) | {"polar"}
+        return self.ink(kind if kind in allowed else "other")
+
+    def bond_width(self, kind: str) -> int:
+        return int(self.bond_widths.get(kind, self.bond_widths.get("other", 3)))
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -178,6 +194,41 @@ class MetaConfig:
 
 
 @dataclass
+class AnalysisConfig:
+    """Optional geometry classification and partner-side annotation rules.
+
+    All fields are inert by default, so existing three-class configurations
+    render exactly as before. Enabling ``classify_from_atoms`` requires a
+    contact table with residue-name / atom-name (and optionally element)
+    columns for both chains.
+    """
+    classify_from_atoms: bool = False
+    atom_columns: Dict[str, str] = field(default_factory=lambda: {
+        "bait_resn": "bait_resn", "bait_atom": "bait_atom",
+        "bait_element": "bait_element",
+        "partner_resn": "partner_resn", "partner_atom": "partner_atom",
+        "partner_element": "partner_element",
+    })
+    thresholds: Dict[str, float] = field(default_factory=dict)
+    positive_atoms: Dict[str, List[str]] = field(default_factory=dict)
+    negative_atoms: Dict[str, List[str]] = field(default_factory=dict)
+    hydrogen_proxy_note: str = ""
+    partner_annotation: bool = False
+    partner_annotation_label: str = "Partner residues"
+    partner_annotation_font: int = 19
+    pair_table_columns: int = 2
+    region_partition_note: str = ""
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "AnalysisConfig":
+        known = {f for f in cls.__dataclass_fields__}
+        return cls(**{k: v for k, v in dict(data or {}).items() if k in known})
+
+
+@dataclass
 class FigureConfig:
     structure: str
     contacts: str
@@ -207,7 +258,15 @@ class FigureConfig:
         "clash_only": "clash",
         "other": "other",
         "other_heavy_contact": "other",
+        # refined taxonomy aliases
+        "hydrogen_bond": "hbond",
+        "hbond": "hbond",
+        "polar_other": "polar_o",
+        "polar_o": "polar_o",
+        "van_der_waals": "vdw",
+        "vdw": "vdw",
     })
+    analysis: AnalysisConfig = field(default_factory=AnalysisConfig)
 
     @classmethod
     def from_json(cls, path: str) -> "FigureConfig":
@@ -220,6 +279,7 @@ class FigureConfig:
 
         style = StyleConfig.from_dict(raw.get("style", {}))
         meta = MetaConfig.from_dict(raw.get("meta", {}))
+        analysis = AnalysisConfig.from_dict(raw.get("analysis", {}))
         regions = [Region(**r) for r in raw.get("regions", [])]
         cols = dict(cls.__dataclass_fields__["columns"].default_factory())
         cols.update(raw.get("columns", {}))
@@ -228,4 +288,4 @@ class FigureConfig:
         return cls(structure=resolve(raw["structure"]),
                    contacts=resolve(raw["contacts"]),
                    style=style, meta=meta, regions=regions, columns=cols,
-                   kind_aliases=aliases)
+                   kind_aliases=aliases, analysis=analysis)

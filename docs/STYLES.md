@@ -18,14 +18,22 @@ and can be regenerated with `python examples/build_styles.py`.
 | `domain_annotated.json` | Typed bonds, region annotations in captions, cropped overview |
 | `plain_labels.json` | All contact residues, no bond dashes, thin-stroke labels |
 | `enlarged_overview.json` | Larger overview render with automatic crop-to-content |
+| `refined_contacts.json` | Five-class bond key, thin stroked labels, cropped overview |
+| `partner_annotated.json` | Refined key sized for per-panel partner annotation |
 
 ## Field reference (selected)
 
 ### Colour fields
 `bait`, `partner`, `bait_pale`, `partner_pale`, `bait_ghost`,
 `partner_ghost`, `bait_ink`, `partner_ink`, `salt`, `polar`,
-`hydrophobic`, `clash`, `other`, `background`, `text`, `muted`.
-All are hex strings such as `#DB8FAC`.
+`hbond`, `polar_o`, `hydrophobic`, `vdw`, `clash`, `other`,
+`background`, `text`, `muted`.
+All are hex strings such as `#DB8FAC`. `polar` is the legacy three-class
+colour; refined figures colour `hbond`, `polar_o` and `vdw` separately.
+
+- `bond_widths`: dash width per class. Falls back to `other` for unknown keys.
+- `core_kinds`: classes whose residues receive a thick core stick in the inset;
+  defaults to `salt`, `polar`, `hbond`, `polar_o`.
 
 ### Rendering fields
 - `context_opacity` (0–1): opacity of the background cartoon composited under
@@ -66,8 +74,10 @@ All are hex strings such as `#DB8FAC`.
   takes precedence over `overview_auto_crop`.
 - `overview_crop_margin`: fractional padding kept around the detected extent.
 - `legend_bonds`: which bond classes appear in the legend (default salt,
-  polar, hydrophobic). Swatch colours are read from `style.<kind>`, never
-  hardcoded in caption text.
+  polar, hydrophobic; the `refined_contacts` preset uses salt, hbond, vdw,
+  polar_o, hydrophobic). Swatch colours are read from `style.<kind>`, never
+  hardcoded in caption text. The in-panel key wraps automatically onto extra
+  rows, and the pair list stops above it.
 - `legend_labels`: override display names, e.g. `{"polar": "Polar contact (red)"}`.
 
 ## Writing a new style

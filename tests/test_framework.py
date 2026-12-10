@@ -21,7 +21,7 @@ class TestConfig(unittest.TestCase):
         s2 = StyleConfig.from_dict(d)
         self.assertEqual(s2.name, "x")
         self.assertEqual(s2.bait, "#112233")
-        self.assertEqual(len(s2.pymol_colours()), 11)
+        self.assertEqual(len(s2.pymol_colours()), 14)
 
     def test_all_presets_parse(self):
         styles = os.path.join(ROOT, "styles")
@@ -170,6 +170,148 @@ class TestCrop(unittest.TestCase):
                 img.putpixel((x, y), (200, 100, 150))
         box = auto_crop_box(img, 0.0)
         self.assertEqual(box, (20, 30, 60, 70))
+
+
+class TestRefinedClassification(unittest.TestCase):
+    def test_salt_beats_hbond(self):
+        from pymol_if.classify import classify_atom_pair
+        k = classify_atom_pair({"resn": "LYS", "name": "NZ", "element": "N"},
+                               {"resn": "ASP", "name": "OD1", "element": "O"},
+                               2.8)
+        self.assertEqual(k, "salt")
+
+    def test_hydrogen_bond_proxy(self):
+        from pymol_if.classify import classify_atom_pair
+        k = classify_atom_pair({"resn": "SER", "name": "OG", "element": "O"},
+                               {"resn": "GLN", "name": "OE1", "element": "O"},
+                               3.1)
+        self.assertEqual(k, "hbond")
+
+    def test_hydrophobic_precedes_vdw(self):
+        from pymol_if.classify import classify_atom_pair
+        k = classify_atom_pair({"resn": "LEU", "name": "CD1", "element": "C"},
+                               {"resn": "VAL", "name": "CG1", "element": "C"},
+                               4.2)
+        self.assertEqual(k, "hydrophobic")
+
+    def test_vdw_and_other_polar(self):
+        from pymol_if.classify import classify_atom_pair
+        # C-O is not an apolar pair, so it falls through to van der Waals.
+        self.assertEqual(
+            classify_atom_pair({"resn": "ALA", "name": "CB", "element": "C"},
+                               {"resn": "ALA", "name": "O", "element": "O"},
+                               3.5), "vdw")
+        self.assertEqual(
+            classify_atom_pair({"resn": "ALA", "name": "N", "element": "N"},
+                               {"resn": "ALA", "name": "O", "element": "O"},
+                               3.9), "polar_o")
+
+    def test_clash_and_custom_thresholds(self):
+        from pymol_if.classify import classify_atom_pair
+        a, b = {"resn": "ALA", "name": "CA", "element": "C"}, \
+               {"resn": "ALA", "name": "CA", "element": "C"}
+        self.assertEqual(classify_atom_pair(a, b, 1.5), "clash")
+        # C-C at 4.7 A is beyond both hydrophobic (4.5) and vdW (+0.4).
+        self.assertEqual(classify_atom_pair(a, b, 4.7), "other")
+        self.assertEqual(classify_atom_pair(a, b, 4.7,
+                                            {"vdw_tolerance": 1.4}), "vdw")
+
+    def test_classify_rows_from_generic_columns(self):
+        from pymol_if.classify import classify_rows
+        rows = [{"br": "10", "bresn": "LYS", "ba": "NZ", "be": "N",
+                 "pr": "20", "presn": "ASP", "pa": "OD1", "pe": "O", "d": "2.9"}]
+        cols = {"bait_resn": "bresn", "bait_atom": "ba", "bait_element": "be",
+                "partner_resn": "presn", "partner_atom": "pa",
+                "partner_element": "pe", "distance": "d"}
+        self.assertEqual(classify_rows(rows, cols), ["salt"])
+
+    def test_contact_table_reads_geometry_when_enabled(self):
+        import tempfile
+        from pymol_if.config import AnalysisConfig
+        from pymol_if.data import ContactTable
+        header = ("bait_resi\tbait_resn\tbait_atom\tbait_element\t"
+                  "partner_resi\tpartner_resn\tpartner_atom\tpartner_element\t"
+                  "distance\tkind\n")
+        line = "10\tLYS\tNZ\tN\t20\tASP\tOD1\tO\t2.9\tother\n"
+        with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8",
+                                         suffix=".tsv") as fh:
+            fh.write(header + line)
+            path = fh.name
+        try:
+            cols = {"bait_chain": "bait_chain", "bait_resi": "bait_resi",
+                    "bait_atom": "bait_atom", "partner_chain": "partner_chain",
+                    "partner_resi": "partner_resi", "partner_atom": "partner_atom",
+                    "distance": "distance", "kind": "kind"}
+            table = ContactTable.read(path, cols, {},
+                                      analysis=AnalysisConfig(classify_from_atoms=True))
+            self.assertEqual(table.contacts[0].kind, "salt")
+        finally:
+            os.unlink(path)
+
+    def test_typed_excludes_clash_and_other(self):
+        rows = [Contact(1, "CA", 2, "CA", 3.0, "clash"),
+                Contact(1, "NZ", 2, "OD1", 3.0, "salt"),
+                Contact(3, "CA", 4, "CA", 4.0, "other")]
+        self.assertEqual(len(ContactTable(rows).typed()), 1)
+
+
+class TestRefinedLayout(unittest.TestCase):
+    def test_wrap_words(self):
+        from pymol_if.pipeline import wrap_words
+        lines = wrap_words("Partner residues (3): 10-12 20 30-35 40-44 50",
+                           lambda s: len(s) * 8, 150)
+        self.assertGreater(len(lines), 1)
+        self.assertTrue(all(len(line) <= 150 // 8 + 4 for line in lines))
+
+    def test_analysis_config_roundtrip(self):
+        from pymol_if.config import AnalysisConfig
+        a = AnalysisConfig.from_dict({
+            "classify_from_atoms": True,
+            "partner_annotation": True,
+            "pair_table_columns": 3,
+            "hydrogen_proxy_note": "Heavy-atom proxy only.",
+        })
+        self.assertEqual(a.to_dict()["pair_table_columns"], 3)
+        self.assertTrue(a.partner_annotation)
+        self.assertIn("proxy", a.hydrogen_proxy_note)
+
+    def test_refined_legend_is_self_consistent(self):
+        s = StyleConfig(name="refined", hbond="#FF0000", vdw="#00FF00",
+                        legend_bonds=["salt", "hbond", "vdw",
+                                      "polar_o", "hydrophobic"])
+        items = legend_items(s)
+        self.assertEqual(len(items), 5)
+        by_kind = {kind: col for _label, col, kind in items}
+        self.assertEqual(by_kind["hbond"], s.bond_colour("hbond"))
+        self.assertNotEqual(by_kind["hbond"], by_kind["vdw"])
+        self.assertEqual(s.bond_width("salt"), 7)
+
+    def test_caption_documents_refined_rules_and_missing_confidence(self):
+        cfg = FigureConfig.from_json(os.path.join(ROOT, "examples", "demo_config.json"))
+        cfg.analysis.classify_from_atoms = True
+        cfg.analysis.hydrogen_proxy_note = "H-bonds are heavy-atom proxies."
+        cfg.analysis.region_partition_note = "Panels describe the bait side only."
+        cfg.meta.confidence = {}
+        cfg.meta.caveat = ""
+        text = " ".join(caption_lines(cfg))
+        self.assertIn("mutually exclusive classes", text)
+        self.assertIn("heavy-atom proxies", text)
+        self.assertIn("bait side only", text)
+        self.assertIn("not supplied", text)
+
+    def test_audit_reports_partner_clusters(self):
+        from unittest.mock import patch
+        from pymol_if.data import ContactTable
+        rows = [Contact(1, "CA", 10, "CA", 4.0, "salt"),
+                Contact(2, "CA", 11, "CA", 4.0, "other"),
+                Contact(3, "CA", 90, "CA", 4.0, "salt")]
+        cfg = FigureConfig(structure="x.pdb", contacts="x.tsv",
+                           regions=[Region("R1", "Region 1", 1, 3)])
+        with patch.object(ContactTable, "read", return_value=ContactTable(rows)):
+            report = audit_config(cfg, gap=1)
+        self.assertEqual(len(report.partner_clusters), 2)
+        self.assertTrue(any("Partner side has" in w for w in report.warnings))
+        self.assertIn("partner clusters", report.text())
 
 
 if __name__ == "__main__":

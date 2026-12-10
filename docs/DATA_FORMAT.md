@@ -36,21 +36,41 @@ If your columns are named differently, override `columns`, e.g.:
 
 ## Interaction types
 
-`kind_aliases` maps your strings onto five canonical classes. A row with a
-compound annotation such as `putative_polar_contact;putative_salt_bridge` is
-assigned the strongest class present.
+A class can be assigned in two ways:
 
-| Canonical class | Default aliases | Rendered as |
-|---|---|---|
-| `salt` | `salt`, `salt_bridge`, `putative_salt_bridge` | dashed line |
-| `polar` | `polar`, `polar_contact`, `putative_polar_contact` | dashed line |
-| `hydrophobic` | `hydrophobic` | dashed line |
-| `clash` | `clash`, `clash_only` | dashed line |
-| `other` | `other`, `other_heavy_contact` | omitted in typed modes |
+1. **From the `kind` column** (default). `kind_aliases` maps your strings onto
+   the canonical classes. A compound annotation such as
+   `putative_polar_contact;putative_salt_bridge` receives the strongest class
+   present.
+2. **From geometry** (`analysis.classify_from_atoms: true`). The class is
+   computed per atom pair from residue name, atom name, element and distance;
+   the `kind` column is then ignored. This is the mode used for refined
+   five-class figures.
+
+| Canonical class | Default aliases | Geometry when computed | Rendered as |
+|---|---|---|---|
+| `salt` | `salt`, `salt_bridge`, `putative_salt_bridge` | opposite-charge side chains ≤4.0 Å | dashed line |
+| `hbond` | `hydrogen_bond`, `hbond` | donor–acceptor heavy atoms ≤3.5 Å (proxy) | dashed line |
+| `polar_o` | `polar_other`, `polar_o` | N/O involved ≤4.0 Å, no donor geometry | dashed line |
+| `hydrophobic` | `hydrophobic` | apolar C/C or C/S ≤4.5 Å | dashed line |
+| `vdw` | `van_der_waals`, `vdw` | d ≤ Σ(vdW radii)+0.4 Å | dashed line |
+| `clash` | `clash`, `clash_only` | d<2.0 Å or d<Σr−0.4 Å | excluded from typed panels |
+| `other` | `other`, `other_heavy_contact` | remaining ≤5 Å contacts | omitted in typed modes |
+
+`polar` is retained as a legacy alias but should not be used in new configs:
+it collapses the chemically distinct hydrogen-bond, other-polar and van der
+Waals classes into one ambiguous label.
+
+Single-label assignment follows `clash > salt > hbond > hydrophobic > vdw >
+polar_o > other`; when several atom pairs collapse to one residue pair, the
+display priority is `salt > hbond > polar_o > hydrophobic > vdw > clash >
+other`. A "typed" panel contains `salt`, `hbond`, `polar_o`, `hydrophobic` and
+`vdw`; `clash` and `other` are excluded.
 
 Each class takes its colour **only** from `style.<kind>`; the legend swatch is
 generated from the same value, so the caption cannot disagree with the drawn
-bonds. See `docs/STYLES.md`.
+bonds. See `docs/STYLES.md`. Hydrogen bonds are *heavy-atom proxies*: if the
+model contains no hydrogens, state this via `analysis.hydrogen_proxy_note`.
 
 ## Regions
 
@@ -93,6 +113,46 @@ annotation will be reproduced faithfully, so supply it explicitly.
   `{partner_name}` placeholders; they are expanded from `meta`.
 - `meta.region_annotations` keys are region IDs; values replace the generic
   region label in the magnified-panel caption and are listed in the footer.
+
+## Analysis block
+
+`analysis` is optional; all its fields are inert by default, so existing
+three-class configurations render unchanged.
+
+```json
+"analysis": {
+  "classify_from_atoms": true,
+  "atom_columns": {
+    "bait_resn": "bait_resn", "bait_atom": "bait_atom",
+    "bait_element": "bait_element", "partner_resn": "partner_resn",
+    "partner_atom": "partner_atom", "partner_element": "partner_element"
+  },
+  "thresholds": {
+    "salt": 4.0, "hbond": 3.5, "polar_o": 4.0,
+    "hydrophobic": 4.5, "vdw_tolerance": 0.4, "clash": 2.0
+  },
+  "hydrogen_proxy_note": "No hydrogens in the model; hydrogen bonds are heavy-atom proxies.",
+  "partner_annotation": true,
+  "partner_annotation_label": "Partner residues",
+  "partner_annotation_font": 19,
+  "pair_table_columns": 3,
+  "region_partition_note": "Panels describe the bait chain only; partner residues are listed per panel."
+}
+```
+
+- `atom_columns` maps the extra residue-name / atom-name / element columns
+  needed by the classifier. Element columns are optional; elements are inferred
+  from atom names when absent. Charge groups may be overridden with
+  `positive_atoms` / `negative_atoms` (e.g. `{"LYS": ["NZ"]}`).
+- `thresholds` overrides only the keys supplied; all others keep their
+  defaults.
+- `partner_annotation` adds a wrapped `Partner residues (n): ...` line beneath
+  each panel heading. The partner side is *not* forced into the bait regions.
+- `pair_table_columns` (1–4) splits a dense pair list across columns so it does
+  not run into the bond key at the bottom of the panel.
+- `hydrogen_proxy_note` and `region_partition_note` are emitted verbatim into
+  the footer caption; `audit` warns when geometry classification is enabled
+  without the former.
 
 ## Coordinates
 

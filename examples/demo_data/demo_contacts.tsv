@@ -1,19 +1,19 @@
-bait_chain	bait_resi	bait_atom	partner_chain	partner_resi	partner_atom	distance	kind
-B	10	CA	A	100	CA	2.60	salt
-B	11	CA	A	101	CA	2.82	polar
-B	12	CA	A	102	CA	3.04	hydrophobic
-B	13	CA	A	103	CA	3.26	other
-B	14	CA	A	104	CA	3.48	salt
-B	15	CA	A	105	CA	3.70	polar
-B	16	CA	A	106	CA	3.92	hydrophobic
-B	17	CA	A	107	CA	2.60	other
-B	18	CA	A	108	CA	2.82	salt
-B	19	CA	A	109	CA	3.04	polar
-B	20	CA	A	110	CA	3.26	hydrophobic
-B	21	CA	A	111	CA	3.48	other
-B	22	CA	A	112	CA	3.70	salt
-B	23	CA	A	113	CA	3.92	polar
-B	24	CA	A	114	CA	2.60	hydrophobic
-B	25	CA	A	115	CA	2.82	other
-B	26	CA	A	116	CA	3.04	salt
-B	27	CA	A	117	CA	3.26	polar
+bait_chain	bait_resi	bait_atom	bait_resn	bait_element	partner_chain	partner_resi	partner_atom	partner_resn	partner_element	distance	kind
+B	10	NZ	LYS	N	A	100	OD1	ASP	O	2.80	salt
+B	11	OG	SER	O	A	101	OE1	GLN	O	3.10	hbond
+B	12	CD1	LEU	C	A	102	CG1	VAL	C	4.20	hydrophobic
+B	13	CB	ALA	C	A	103	O	ALA	O	3.50	vdw
+B	14	N	ALA	N	A	104	O	ALA	O	3.90	polar_o
+B	15	NZ	LYS	N	A	105	OD1	ASP	O	2.80	salt
+B	16	OG	SER	O	A	106	OE1	GLN	O	3.10	hbond
+B	17	CD1	LEU	C	A	107	CG1	VAL	C	4.20	hydrophobic
+B	18	CB	ALA	C	A	108	O	ALA	O	3.50	vdw
+B	19	N	ALA	N	A	109	O	ALA	O	3.90	polar_o
+B	20	NZ	LYS	N	A	110	OD1	ASP	O	2.80	salt
+B	21	OG	SER	O	A	111	OE1	GLN	O	3.10	hbond
+B	22	CD1	LEU	C	A	112	CG1	VAL	C	4.20	hydrophobic
+B	23	CB	ALA	C	A	113	O	ALA	O	3.50	vdw
+B	24	N	ALA	N	A	114	O	ALA	O	3.90	polar_o
+B	25	NZ	LYS	N	A	115	OD1	ASP	O	2.80	salt
+B	26	OG	SER	O	A	116	OE1	GLN	O	3.10	hbond
+B	27	CD1	LEU	C	A	117	CG1	VAL	C	4.20	hydrophobic

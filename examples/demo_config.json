@@ -1,6 +1,15 @@
 {
   "structure": "demo_data/demo.pdb",
   "contacts": "demo_data/demo_contacts.tsv",
+  "meta": {
+    "complex_name": "Synthetic complex",
+    "bait_name": "Synthetic protein B",
+    "partner_name": "Synthetic protein A",
+    "confidence": {"iptm": 0.82, "ptm": 0.86},
+    "confidence_cutoff": 0.75,
+    "region_annotations": {"R1": "Demo domain 1", "R2": "Demo domain 2"},
+    "notes": ["All names and coordinates in this demo are synthetic."]
+  },
   "style": {
     "name": "typed_bonds",
     "bait": "#DB8FAC",
@@ -50,6 +59,12 @@
     "show_overview": true,
     "show_pair_table": true,
     "show_legend": true,
+    "label_style": "stroked",
+    "label_stroke_width": 2,
+    "overview_auto_crop": true,
+    "overview_crop_margin": 0.04,
+    "legend_bonds": ["salt", "polar", "hydrophobic"],
+    "legend_labels": {},
     "per_chain_label_cap": 0,
     "font_title": 52,
     "font_caption": 34,

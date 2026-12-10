@@ -66,6 +66,27 @@ PRESETS = {
         clash="#999999", other="#BBBBBB",
         context_opacity=0.22, show_bonds=True, font_pair=18,
     ),
+    "domain_annotated": dict(
+        name="domain_annotated", prefix="Figure_Domain_Annotated",
+        title="{complex_name} interface - {bait_name} / {partner_name}",
+        typed_only=True, label_style="stroked", label_stroke_width=2,
+        overview_auto_crop=True, show_bonds=True,
+        legend_bonds=["salt", "polar", "hydrophobic"],
+        region_colors={"R1": "#B06A88", "R2": "#7B5EA7",
+                       "R3": "#3D8C8C", "R4": "#C08A2E"},
+    ),
+    "plain_labels": dict(
+        name="plain_labels", prefix="Figure_Plain_Labels",
+        title="Predicted interface - all contact residues, plain labels",
+        show_bonds=False, label_style="stroked", label_stroke_width=2,
+        font_label=17, overview_auto_crop=True,
+    ),
+    "enlarged_overview": dict(
+        name="enlarged_overview", prefix="Figure_Enlarged_Overview",
+        title="Predicted interface - enlarged overview",
+        overview_auto_crop=True, overview_crop_margin=0.03,
+        overview_wh=[2800, 2800], typed_only=True,
+    ),
 }
 
 for name, overrides in PRESETS.items():

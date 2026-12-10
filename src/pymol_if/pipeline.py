@@ -6,6 +6,7 @@ project data is embedded in this module.
 """
 from __future__ import annotations
 from typing import Dict, List, Optional, Sequence, Tuple
+from xml.sax.saxutils import escape
 import os
 
 import numpy as np
@@ -76,8 +77,72 @@ def _atom_xyz(cmd, chain: str, resi: int, atom: str):
     return model.atom[0].coord if model.atom else None
 
 
-def _labels(projected, draw, font, image_wh, colour_map):
-    """Collision-aware label placement with leader lines."""
+_BOND_LABELS = {
+    "salt": "Salt bridge", "polar": "Polar contact",
+    "hydrophobic": "Hydrophobic", "clash": "Clash",
+    "other": "Other contact",
+}
+
+
+def expand_meta(text: str, meta) -> str:
+    """Replace {complex_name}, {bait_name} and {partner_name} in title text."""
+    return (str(text)
+            .replace("{complex_name}", meta.complex_name or "")
+            .replace("{bait_name}", meta.bait_name or "")
+            .replace("{partner_name}", meta.partner_name or ""))
+
+
+def legend_items(style) -> List[Tuple[str, Tuple[int, int, int], str]]:
+    """Build legend entries directly from style colours.
+
+    The swatch colour is the very value used for dashed bonds, so a caption can
+    never claim 'magenta' while the bonds are drawn red.
+    """
+    out = []
+    for kind in style.legend_bonds:
+        label = style.legend_labels.get(kind, _BOND_LABELS.get(kind, kind))
+        out.append((label, style.bond_colour(kind), kind))
+    return out
+
+
+def caption_lines(config) -> List[str]:
+    """Generate the provenance/interpretation caption from user metadata."""
+    meta, style = config.meta, config.style
+    lines: List[str] = []
+    bait_chain = config.regions[0].chain_b if config.regions else "B"
+    partner_chain = config.regions[0].chain_a if config.regions else "A"
+    bait = meta.display_name("bait", bait_chain)
+    partner = meta.display_name("partner", partner_chain)
+    descriptors = [d for d in (meta.bait_description, meta.partner_description) if d]
+    lines.append(f"Chains: {bait} (bait, {style.bait}) and "
+                 f"{partner} (partner, {style.partner})."
+                 + (f" {'; '.join(descriptors)}." if descriptors else ""))
+    annotations = "; ".join(f"{k} = {v}"
+                            for k, v in sorted(meta.region_annotations.items()))
+    if annotations:
+        lines.append(f"Region annotations: {annotations}.")
+    lines.append(meta.contact_cutoff_note or
+                 f"Interface definition: interchain heavy-atom distance <= "
+                 f"{style.distance_cutoff:.1f} A; typed bonds use salt <= 4.0 A, "
+                 f"polar <= 3.5 A and hydrophobic <= 4.5 A.")
+    if meta.confidence:
+        values = ", ".join(f"{k} {v:.2f}" for k, v in sorted(meta.confidence.items()))
+        suffix = " The interface is therefore putative." if meta.is_putative() else ""
+        lines.append(f"Model confidence: {values}.{suffix}")
+    elif meta.caveat:
+        lines.append(meta.caveat)
+    lines.extend(meta.notes)
+    return lines
+
+
+def _labels(projected, draw, font, image_wh, colour_map,
+            label_style: str = "boxed", stroke_width: int = 2):
+    """Collision-aware label placement with leader lines.
+
+    ``label_style='boxed'`` draws an opaque rounded box behind each label;
+    ``'stroked'`` draws only a thin outline in the background colour, which is
+    preferable for dense interfaces where boxes hide the structure.
+    """
     placed: List[Tuple[int, int, int, int]] = []
     iw, ih = image_wh
 
@@ -113,9 +178,16 @@ def _labels(projected, draw, font, image_wh, colour_map):
         cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
         if abs(cx - x) > 12 or abs(cy - y) > 24:
             draw.line([(x, y), (cx, cy)], fill=colour_map.get("leader", (180, 180, 185)), width=1)
-        draw.rounded_rectangle(box, radius=3, fill=colour_map.get("label_bg", (255, 255, 255)),
-                               outline=colour_map.get("label_edge", (205, 205, 210)), width=1)
-        draw.text((tx, ty), text, fill=ink, font=font)
+        if label_style == "stroked":
+            draw.text((tx, ty), text, fill=ink, font=font,
+                      stroke_width=stroke_width,
+                      stroke_fill=colour_map.get("label_bg", (255, 255, 255)))
+        else:
+            draw.rounded_rectangle(box, radius=3,
+                                   fill=colour_map.get("label_bg", (255, 255, 255)),
+                                   outline=colour_map.get("label_edge", (205, 205, 210)),
+                                   width=1)
+            draw.text((tx, ty), text, fill=ink, font=font)
 
 
 def render_figure(config, out_dir: str, work_dir: Optional[str] = None,
@@ -123,7 +195,8 @@ def render_figure(config, out_dir: str, work_dir: Optional[str] = None,
     """Render one figure from a FigureConfig. Returns a dict of output paths."""
     from PIL import Image, ImageDraw
     import PIL.Image as PILImage
-    from .geometry import marker_detector, segment_box, dashed_line, dashed_rect
+    from .geometry import (marker_detector, segment_box, dashed_line, dashed_rect,
+                           auto_crop_box, remap_box)
     from .data import AtomIndex
 
     style = config.style
@@ -286,9 +359,12 @@ def render_figure(config, out_dir: str, work_dir: Optional[str] = None,
 
         colour_map = {"leader": (180, 180, 185), "label_bg": tuple(style.ink("background")),
                       "label_edge": (205, 205, 210)}
-        _labels(projected, draw, f_lab, (iw, ih), colour_map)
+        _labels(projected, draw, f_lab, (iw, ih), colour_map,
+                label_style=style.label_style,
+                stroke_width=style.label_stroke_width)
 
-        cap = f"{region.id}  {region.label} ({region.lo}-{region.hi})"
+        annotation = config.meta.region_annotations.get(region.id, "")
+        cap = f"{region.id}  {annotation or region.label} ({region.lo}-{region.hi})"
         if rd["links"]:
             cap += f"  |  {len(rd['links'])} pairs"
         draw.rounded_rectangle([14, 12, 900, 72], radius=6,
@@ -323,15 +399,31 @@ def render_figure(config, out_dir: str, work_dir: Optional[str] = None,
                     bd.text((x0 + 22, cy),
                             f"{short(region.chain_b, c.bait_resi)}-{short(region.chain_a, c.partner_resi)}  {c.distance:.2f}",
                             fill=style.ink("text"), font=f_pair)
-            bd.text((iw + 18, ih - 66),
-                    "Salt bridge  |  Polar contact  |  Hydrophobic  |  Other",
-                    fill=style.ink("muted"), font=f_note)
+            tx = iw + 18
+            for label, col, _kind in legend_items(style):
+                bd.text((tx, ih - 66), label, fill=col, font=f_note)
+                tx += int(bd.textlength(label, font=f_note)) + 18
         insets.append(board)
 
     cmd.quit()
 
     # Assembly ----------------------------------------------------------------
     ov = PILImage.open(ov_path).convert("RGB")
+    # A saved PSE may lock its camera, making cmd.zoom() a no-op in headless
+    # mode. Crop to the molecule's real pixel extent and rescale instead, and
+    # apply the identical affine transform to every dashed-box coordinate so
+    # the leader lines stay attached to their regions.
+    crop_box = None
+    if style.overview_crop:
+        crop_box = tuple(int(round(v * s))
+                         for v, s in zip(style.overview_crop, (ow, oh, ow, oh)))
+    elif style.overview_auto_crop:
+        crop_box = auto_crop_box(ov, style.overview_crop_margin,
+                                 style.ink("background"))
+    if crop_box and crop_box[2] > crop_box[0] and crop_box[3] > crop_box[1]:
+        ov = ov.crop(crop_box).resize((ow, oh), PILImage.LANCZOS)
+        for rd in region_data:
+            rd["box"] = remap_box(rd["box"], crop_box, (ow, oh))
     od = ImageDraw.Draw(ov)
     for rd in region_data:
         dashed_rect(od, rd["box"], _region_ink(style, rd["region"].id))
@@ -339,8 +431,10 @@ def render_figure(config, out_dir: str, work_dir: Optional[str] = None,
     margin, title_h, gap, gap_col = 60, 100, 42, 70
     n = len(insets)
     inset_col_h = n * ih + (n - 1) * gap
+    captions = caption_lines(config) if style.show_legend else []
+    footer_h = 36 + (46 if style.show_legend else 0) + len(captions) * 38 + 24
     cw = margin + ow + gap_col + iw + style.list_width + margin
-    ch = title_h + margin + max(oh, inset_col_h) + margin + 104
+    ch = title_h + margin + max(oh, inset_col_h) + footer_h
     canvas = Image.new("RGB", (cw, ch), style.ink("background"))
     cd = ImageDraw.Draw(canvas)
     ox, oy = margin, title_h + margin
@@ -359,8 +453,37 @@ def render_figure(config, out_dir: str, work_dir: Optional[str] = None,
         cd.rectangle([ix, iy, ix + iw - 1, iy + ih - 1],
                      outline=_region_ink(style, rd["region"].id), width=3)
 
-    f_title = _font(style.font_title)
-    cd.text((margin, 18), style.title, fill=style.ink("text"), font=f_title)
+    # Footer legend and caption: generated from the style colours and the
+    # user-supplied metadata, never from hardcoded protein names or bond hues.
+    ly = title_h + margin + max(oh, inset_col_h) + 18
+    f_leg = _font(style.font_legend)
+    f_cap2 = _font(style.font_caption, bold=False)
+    if style.show_legend:
+        cx = margin
+        bait_chain = config.regions[0].chain_b if config.regions else "B"
+        partner_chain = config.regions[0].chain_a if config.regions else "A"
+        for role, chain in (("bait", bait_chain), ("partner", partner_chain)):
+            name = config.meta.display_name(role, chain)
+            col = style.ink(role)
+            cd.text((cx, ly), name, fill=col, font=f_leg)
+            cx += int(cd.textlength(name, font=f_leg)) + 16
+            cd.rectangle([cx, ly + 8, cx + 60, ly + 28], fill=col)
+            cx += 92
+        for label, col, _kind in legend_items(style):
+            cd.text((cx, ly), label, fill=col, font=f_leg)
+            cx += int(cd.textlength(label, font=f_leg)) + 14
+            for x in range(cx, cx + 64, 14):
+                cd.line([(x, ly + 18), (min(x + 8, cx + 64), ly + 18)],
+                        fill=col, width=5)
+            cx += 96
+        ly += 46
+    for line in captions:
+        cd.text((margin, ly), line, fill=style.ink("muted"), font=f_cap2)
+        ly += 38
+
+    title = expand_meta(style.title, config.meta)
+    cd.text((margin, 18), title, fill=style.ink("text"),
+            font=_font(style.font_title))
 
     prefix = style.prefix
     outputs: Dict[str, str] = {}
@@ -382,7 +505,7 @@ def render_figure(config, out_dir: str, work_dir: Optional[str] = None,
             fh.write(
                 '<svg xmlns="http://www.w3.org/2000/svg" '
                 f'width="{cw}" height="{ch}" viewBox="0 0 {cw} {ch}">\n'
-                f'<title>{style.title}</title>\n'
+                f'<title>{escape(title)}</title>\n'
                 '<desc>Composite of PyMOL ray-traced structures and PIL overlays. '
                 'Geometry is supplied by the user; this framework embeds no project data.</desc>\n'
                 f'<image href="{prefix}.png" width="100%" height="100%"/>\n'

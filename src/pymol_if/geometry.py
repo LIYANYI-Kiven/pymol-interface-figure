@@ -76,6 +76,37 @@ def segment_box(points, padding: int, bounds: Tuple[int, int]) -> Tuple[int, int
             min(bounds[1] - 10, max(p[1] for p in pts) + padding))
 
 
+def auto_crop_box(image, margin: float = 0.04,
+                  background=(255, 255, 255)) -> Tuple[int, int, int, int]:
+    """Find the non-background extent of a rendered image.
+
+    Used when a saved PSE locks the camera and ``cmd.zoom()`` has no effect in
+    headless mode: crop to what is actually drawn, then rescale.
+    """
+    arr = np.asarray(image.convert("RGB"), dtype=np.int16)
+    bg = np.asarray(background, dtype=np.int16)
+    mask = np.abs(arr - bg).max(axis=2) > 12
+    ys, xs = np.where(mask)
+    h, w = mask.shape
+    if len(xs) < 10:
+        return (0, 0, w, h)
+    x0, x1 = int(xs.min()), int(xs.max()) + 1
+    y0, y1 = int(ys.min()), int(ys.max()) + 1
+    px = max(2, int((x1 - x0) * margin)) if margin > 0 else 0
+    py = max(2, int((y1 - y0) * margin)) if margin > 0 else 0
+    return (max(0, x0 - px), max(0, y0 - py),
+            min(w, x1 + px), min(h, y1 + py))
+
+
+def remap_box(box, crop_box, target_wh) -> Tuple[int, int, int, int]:
+    """Map a box from source-image coordinates into a cropped/rescaled image."""
+    cx0, cy0, cx1, cy1 = crop_box
+    sx = float(target_wh[0]) / max(1, cx1 - cx0)
+    sy = float(target_wh[1]) / max(1, cy1 - cy0)
+    return (int(round((box[0] - cx0) * sx)), int(round((box[1] - cy0) * sy)),
+            int(round((box[2] - cx0) * sx)), int(round((box[3] - cy0) * sy)))
+
+
 def dashed_line(draw, a: Tuple[float, float], b: Tuple[float, float],
                 colour, width: int = 6, dash: float = 20.0, gap: float = 12.0):
     x0, y0 = a

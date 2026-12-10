@@ -79,6 +79,20 @@ class StyleConfig:
     show_pair_table: bool = True
     show_legend: bool = True
     per_chain_label_cap: int = 0          # 0 = no cap
+    # labels: "boxed" draws an opaque rounded box; "stroked" draws text with a
+    # thin background-coloured outline and no box (better on dense structures)
+    label_style: str = "boxed"
+    label_stroke_width: int = 2
+    # headless PyMOL can lock the PSE camera so cmd.zoom() is a no-op. When set,
+    # the overview render is cropped to the molecule's real pixel extent and
+    # rescaled; dashed box coordinates are remapped by the same transform.
+    overview_auto_crop: bool = False
+    overview_crop_margin: float = 0.04      # fraction of image kept around the bbox
+    overview_crop: Optional[List[float]] = None  # explicit [x0,y0,x1,y1], normalised
+    # legend entries are generated from these kinds and the style's own bond
+    # colours, so the swatch can never disagree with the dashed bond
+    legend_bonds: List[str] = field(default_factory=lambda: ["salt", "polar", "hydrophobic"])
+    legend_labels: Dict[str, str] = field(default_factory=dict)
     # fonts (pixel sizes at the declared dpi)
     font_title: int = 52
     font_caption: int = 34
@@ -127,10 +141,48 @@ class StyleConfig:
 
 
 @dataclass
+class MetaConfig:
+    """Display metadata and provenance notes. Never inferred from biology.
+
+    The framework does not know what a protein is. Names, domain annotations,
+    confidence values and caveats must be supplied by the user; the renderer
+    only makes sure they are carried consistently into every caption.
+    """
+    complex_name: str = ""              # e.g. "Protein A - Protein B"
+    bait_name: str = ""                 # display name of the bait chain
+    partner_name: str = ""              # display name of the partner chain
+    bait_description: str = ""          # e.g. "SBP-domain transcription factor"
+    partner_description: str = ""
+    confidence: Dict[str, float] = field(default_factory=dict)  # iptm/ptm/ranking_score/pae
+    confidence_cutoff: float = 0.75     # below this, 'putative' is added automatically
+    caveat: str = ""
+    notes: List[str] = field(default_factory=list)              # extra caption lines
+    region_annotations: Dict[str, str] = field(default_factory=dict)  # R2 -> domain label
+    contact_cutoff_note: str = ""       # overrides the generic cutoff caption
+
+    def is_putative(self) -> bool:
+        iptm = self.confidence.get("iptm")
+        return bool(self.caveat) or (iptm is not None and iptm < self.confidence_cutoff)
+
+    def display_name(self, role: str, chain: str) -> str:
+        value = getattr(self, f"{role}_name", "") if role in ("bait", "partner") else ""
+        return value or f"{role.capitalize()} (chain {chain})"
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "MetaConfig":
+        known = {f for f in cls.__dataclass_fields__}
+        return cls(**{k: v for k, v in dict(data).items() if k in known})
+
+
+@dataclass
 class FigureConfig:
     structure: str
     contacts: str
     style: StyleConfig = field(default_factory=StyleConfig)
+    meta: MetaConfig = field(default_factory=MetaConfig)
     regions: List[Region] = field(default_factory=list)
     # contact table column mapping; keys are canonical roles
     columns: Dict[str, str] = field(default_factory=lambda: {
@@ -167,6 +219,7 @@ class FigureConfig:
             return p if os.path.isabs(p) else os.path.join(base, p)
 
         style = StyleConfig.from_dict(raw.get("style", {}))
+        meta = MetaConfig.from_dict(raw.get("meta", {}))
         regions = [Region(**r) for r in raw.get("regions", [])]
         cols = dict(cls.__dataclass_fields__["columns"].default_factory())
         cols.update(raw.get("columns", {}))
@@ -174,5 +227,5 @@ class FigureConfig:
         aliases.update(raw.get("kind_aliases", {}))
         return cls(structure=resolve(raw["structure"]),
                    contacts=resolve(raw["contacts"]),
-                   style=style, regions=regions, columns=cols,
+                   style=style, meta=meta, regions=regions, columns=cols,
                    kind_aliases=aliases)

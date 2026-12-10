@@ -42,11 +42,15 @@ assigned the strongest class present.
 
 | Canonical class | Default aliases | Rendered as |
 |---|---|---|
-| `salt` | `salt`, `salt_bridge`, `putative_salt_bridge` | gold dashed line |
-| `polar` | `polar`, `polar_contact`, `putative_polar_contact` | magenta dashed line |
-| `hydrophobic` | `hydrophobic` | orange dashed line |
-| `clash` | `clash`, `clash_only` | red dashed line |
-| `other` | `other`, `other_heavy_contact` | grey / omitted in typed modes |
+| `salt` | `salt`, `salt_bridge`, `putative_salt_bridge` | dashed line |
+| `polar` | `polar`, `polar_contact`, `putative_polar_contact` | dashed line |
+| `hydrophobic` | `hydrophobic` | dashed line |
+| `clash` | `clash`, `clash_only` | dashed line |
+| `other` | `other`, `other_heavy_contact` | omitted in typed modes |
+
+Each class takes its colour **only** from `style.<kind>`; the legend swatch is
+generated from the same value, so the caption cannot disagree with the drawn
+bonds. See `docs/STYLES.md`.
 
 ## Regions
 
@@ -59,6 +63,36 @@ Each region selects a residue range on `chain_b`:
 
 Set `typed_only: true` (or set the global style field `typed_only: true`) to
 restrict a region to pairs with a non-`other` interaction type.
+
+## Metadata
+
+`meta` carries everything the renderer cannot infer: display names, domain
+annotations, model confidence and interpretation notes. **Nothing biological is
+guessed from the structure** — a wrong domain assignment in the source
+annotation will be reproduced faithfully, so supply it explicitly.
+
+```json
+"meta": {
+  "complex_name": "Protein A - Protein B",
+  "bait_name": "Protein B",
+  "partner_name": "Protein A",
+  "bait_description": "DNA-binding transcription factor",
+  "partner_description": "glycosyltransferase",
+  "confidence": {"iptm": 0.25, "ptm": 0.68, "ranking_score": 0.45, "pae": 13.0},
+  "confidence_cutoff": 0.75,
+  "caveat": "",
+  "region_annotations": {"R2": "DNA-binding domain / zinc finger 1"},
+  "contact_cutoff_note": "",
+  "notes": ["Clash and other heavy contacts are excluded from typed panels."]
+}
+```
+
+- If `confidence.iptm` is below `confidence_cutoff`, the caption automatically
+  states that the interface is **putative**.
+- `style.title` may contain `{complex_name}`, `{bait_name}` and
+  `{partner_name}` placeholders; they are expanded from `meta`.
+- `meta.region_annotations` keys are region IDs; values replace the generic
+  region label in the magnified-panel caption and are listed in the footer.
 
 ## Coordinates
 

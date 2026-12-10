@@ -1,0 +1,132 @@
+# QC and annotation guide
+
+This document records the failure modes found while applying the framework to
+an AlphaFold complex with a saved PyMOL session, and the guardrails added in
+v0.2.0. They are **workflow** problems, not rendering-parameter problems: the
+figure can look perfect while being scientifically mislabelled.
+
+## Failure modes and countermeasures
+
+| Failure observed | Consequence | Framework guardrail |
+|---|---|---|
+| An internal project codename was used as the protein name on the figure | Unusable in a manuscript | `meta.bait_name` / `meta.partner_name`, expanded into panel captions, legends, pair tables, title and SVG metadata |
+| A DNA-binding domain was labelled with the wrong transcription-factor family | Incorrect biology in the caption | `meta.region_annotations` must be supplied per region; `audit` warns when absent. The framework never infers domains |
+| The caption described a bond colour that differed from the drawn dashes | Legend did not match figure | `legend_items()` derives swatches from `style.bond_colour(kind)`; no colour word is hardcoded in the caption |
+| The red/polar bond class was drawn but never explained in the legend | Reader cannot interpret the figure | `style.legend_bonds` controls which classes are documented; `legend_labels` supplies their names |
+| Several native contact clusters were merged into fewer display panels without saying so | Presentation choice mistaken for biology | `pymol-if audit` compares declared regions with clusters detected from the contact table and reports merges |
+| Interface residues outside all declared panels were silently dropped | Incomplete interface | `audit` reports residues outside every declared region |
+| `cmd.zoom()` had no effect on a saved PSE in headless `-cq` mode | Overview too small; camera appeared locked | `overview_auto_crop` / `overview_crop` crop the render and remap dashed-box coordinates |
+| Opaque white label boxes hid a dense interface | Sticks obscured | `label_style: stroked`, `label_stroke_width`, smaller `font_label` |
+| Low model confidence (e.g. ipTM 0.25) not stated | Putative model presented as fact | `meta.confidence` + `confidence_cutoff` automatically append "putative" to the caption; `audit` warns when confidence is missing |
+
+## Pre-flight audit
+
+```bash
+pymol-if audit --config config.json --gap 8 --out qc/audit.json
+pymol-if audit --config config.json --gap 8 --strict   # CI: fail on warnings
+```
+
+`--gap` is the maximum residue-number spacing allowed inside one native
+cluster. Use the same criterion you used to define the contact table (8 was
+appropriate for the case that motivated this check; 2 is a stricter default).
+
+The report contains:
+
+- contact-row count, typed count and kind distribution;
+- all interface residue IDs;
+- native clusters as `[first, last, n]`;
+- for each declared region: contact rows, typed rows and how many native
+  clusters it covers;
+- warnings.
+
+Interpreting the warnings:
+
+- `spans N native clusters` — the panel is a deliberate merge. This is acceptable
+  if documented in `meta.notes` / the figure caption, but it must not be
+  described as one continuous interface segment.
+- `outside every declared region` — those residues will not be shown. Either
+  add a panel or state explicitly that they are treated as minor contacts.
+- `no meta.region_annotations entry` — the domain identity is not recorded.
+- `Low model confidence ...` — supply `meta.caveat` or accept the automatic
+  "putative" wording.
+
+## Naming and domain annotation
+
+Never put an internal codename or an inferred domain family into a style
+preset. Put it in `meta` next to the data it describes:
+
+```json
+"meta": {
+  "complex_name": "Protein X - Protein Y",
+  "bait_name": "Protein X",
+  "partner_name": "Protein Y",
+  "bait_description": "SBP-domain transcription factor",
+  "region_annotations": {
+    "R2": "DNA-binding domain / zinc finger 1",
+    "R3": "DNA-binding domain / zinc finger 2"
+  }
+}
+```
+
+If a domain call is based on sequence motifs, record the motifs and residue
+numbers in `meta.notes` so the reader can verify it. The framework will render
+the text you give it; it cannot detect a biologically wrong label.
+
+## Legend and caption consistency
+
+The bond legend is generated from `style.legend_bonds`. Each entry's label
+comes from `style.legend_labels` (or a neutral default) and its swatch from
+`style.bond_colour(kind)`, the same function used for the dashed bonds. If you
+recolor `polar` to red, set:
+
+```json
+"style": {
+  "polar": "#D32F2F",
+  "legend_labels": {"polar": "Polar contact (red)"}
+}
+```
+
+There is no separate "caption colour" field by design.
+
+## Region partition vs native clusters
+
+A display region is a **presentation unit**; a native cluster is what the
+contact data supports. When one panel covers several clusters, say so in the
+caption, e.g.:
+
+```json
+"notes": [
+  "R2 and R3 are display merges of adjacent contact clusters; they are not
+   continuous segments."
+]
+```
+
+Use `audit` before every re-render to keep this distinction visible.
+
+## Headless camera lock
+
+A `.pse` can store a camera view. In headless PyMOL (`pymol -cq`),
+`cmd.zoom()` may then be a no-op: the view matrix does not change and the
+overview stays small. Two reliable options:
+
+1. `overview_auto_crop: true` — detect the non-background pixel extent after
+   rendering, crop with `overview_crop_margin`, then Lanczos-resample to the
+   original size.
+2. `overview_crop: [x0, y0, x1, y1]` — explicit normalised crop when you need
+   exact control.
+
+Both apply the same affine transform to the dashed region boxes, so leader
+lines remain attached. Increasing `overview_wh` is complementary: it improves
+resolution but does not change how much of the canvas the molecule fills.
+
+## Release checklist
+
+Before exporting a figure intended for a manuscript:
+
+1. `pymol-if audit --config ... --gap ...` — read every warning.
+2. Confirm both chain display names are the real protein names.
+3. Confirm each region's domain annotation against sequence/motif evidence.
+4. Confirm every drawn bond class appears in the legend with the right colour.
+5. Confirm low-confidence models are labelled putative.
+6. Inspect the footer at full resolution; captions grow with the number of
+   metadata lines and may need a larger canvas.

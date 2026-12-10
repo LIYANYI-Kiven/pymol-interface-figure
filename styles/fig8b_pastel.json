@@ -48,6 +48,17 @@
   "show_pair_table": true,
   "show_legend": true,
   "per_chain_label_cap": 0,
+  "label_style": "boxed",
+  "label_stroke_width": 2,
+  "overview_auto_crop": false,
+  "overview_crop_margin": 0.04,
+  "overview_crop": null,
+  "legend_bonds": [
+    "salt",
+    "polar",
+    "hydrophobic"
+  ],
+  "legend_labels": {},
   "font_title": 52,
   "font_caption": 34,
   "font_label": 22,

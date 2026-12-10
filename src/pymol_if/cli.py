@@ -15,6 +15,21 @@ import sys
 from . import __version__
 
 
+def _cmd_audit(args):
+    from .config import FigureConfig
+    from .audit import audit_config
+    config = FigureConfig.from_json(args.config)
+    report = audit_config(config, args.gap)
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as fh:
+            json.dump(report.to_dict(), fh, indent=2, ensure_ascii=False)
+        print(f"report: {args.out}")
+    print(report.text())
+    if args.strict and report.warnings:
+        return 1
+    return 0
+
+
 def _cmd_render(args):
     from .pipeline import render_all
     outputs = render_all(args.config, args.out,
@@ -60,6 +75,15 @@ def main(argv=None):
                    choices=["png", "tiff", "pdf", "svg"])
     p.set_defaults(func=_cmd_render)
 
+    p = sub.add_parser("audit", help="check declared regions against native contact clusters")
+    p.add_argument("--config", required=True, help="path to FigureConfig JSON")
+    p.add_argument("--gap", type=int, default=8,
+                   help="max residue-number gap for native clustering (default: 8)")
+    p.add_argument("--out", default=None, help="optional JSON report path")
+    p.add_argument("--strict", action="store_true",
+                   help="exit with status 1 when warnings are present")
+    p.set_defaults(func=_cmd_audit)
+
     p = sub.add_parser("styles", help="list bundled style presets")
     p.set_defaults(func=_cmd_styles)
 
@@ -71,8 +95,8 @@ def main(argv=None):
     if not getattr(args, "func", None):
         parser.print_help()
         return 0
-    args.func(args)
-    return 0
+    result = args.func(args)
+    return int(result or 0)
 
 
 if __name__ == "__main__":

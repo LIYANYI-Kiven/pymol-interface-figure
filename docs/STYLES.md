@@ -15,6 +15,9 @@ and can be regenerated with `python examples/build_styles.py`.
 | `clean_white.json` | Light, airy, no pair table |
 | `dark_slides.json` | Dark background, bright chains, no pair table |
 | `gray_print.json` | Greyscale palette; bond classes differ by tone |
+| `domain_annotated.json` | Typed bonds, region annotations in captions, cropped overview |
+| `plain_labels.json` | All contact residues, no bond dashes, thin-stroke labels |
+| `enlarged_overview.json` | Larger overview render with automatic crop-to-content |
 
 ## Field reference (selected)
 
@@ -48,7 +51,24 @@ All are hex strings such as `#DB8FAC`.
 - `region_colors`: map region IDs to hex accent colours for their frames.
 - `font_title`, `font_caption`, `font_label`, `font_legend`, `font_key`,
   `font_pair`: font sizes in pixels at the declared DPI.
-- `prefix`, `title`: output filename stem and figure title.
+- `prefix`, `title`: output filename stem and figure title. `title` accepts
+  `{complex_name}`, `{bait_name}` and `{partner_name}` placeholders.
+- `label_style`: `boxed` (opaque rounded box, default) or `stroked` (text with
+  a thin background-coloured outline, no box). Use `stroked` for dense
+  interfaces where boxes hide the structure; pair it with a smaller
+  `font_label` (e.g. 17).
+- `label_stroke_width`: outline thickness in pixels for `stroked` labels.
+- `overview_auto_crop`: crop the overview to the molecule's real pixel extent
+  and rescale. This is the reliable way to enlarge a structure when a saved
+  PSE locks the camera and `cmd.zoom()` is a no-op in headless `-cq` mode.
+  Dashed region boxes are remapped by the same transform.
+- `overview_crop`: alternative explicit crop as normalised `[x0,y0,x1,y1]`;
+  takes precedence over `overview_auto_crop`.
+- `overview_crop_margin`: fractional padding kept around the detected extent.
+- `legend_bonds`: which bond classes appear in the legend (default salt,
+  polar, hydrophobic). Swatch colours are read from `style.<kind>`, never
+  hardcoded in caption text.
+- `legend_labels`: override display names, e.g. `{"polar": "Polar contact (red)"}`.
 
 ## Writing a new style
 

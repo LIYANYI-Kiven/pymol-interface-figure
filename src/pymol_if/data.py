@@ -54,9 +54,19 @@ class ContactTable:
             from .classify import classify_rows
             acols = dict(analysis.atom_columns)
             acols.setdefault("distance", columns["distance"])
-            classified = classify_rows(rows, acols, analysis.thresholds,
-                                       analysis.positive_atoms or None,
-                                       analysis.negative_atoms or None)
+
+            def pairs(mapping):
+                return [(resn, atom) for resn, atoms in (mapping or {}).items()
+                        for atom in atoms]
+
+            classified = classify_rows(
+                rows, acols, analysis.thresholds,
+                analysis.positive_atoms or None,
+                analysis.negative_atoms or None,
+                pairs(analysis.donor_atoms) or None,
+                pairs(analysis.acceptor_atoms) or None,
+                getattr(analysis, "include_backbone_hbond", True),
+            )
         for i, row in enumerate(rows):
             try:
                 raw_kind = row[columns["kind"]]

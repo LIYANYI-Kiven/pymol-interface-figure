@@ -1,0 +1,7 @@
+{
+  "structure": "demo_data/demo.pdb",
+  "contacts": "demo_data/demo_audit_contacts.tsv",
+  "analysis": {
+    "include_backbone_hbond": true
+  }
+}

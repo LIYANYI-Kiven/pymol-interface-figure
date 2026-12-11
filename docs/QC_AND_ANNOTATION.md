@@ -20,6 +20,8 @@ figure can look perfect while being scientifically mislabelled.
 | Opaque white label boxes hid a dense interface | Sticks obscured | `label_style: stroked`, `label_stroke_width`, smaller `font_label` |
 | Low model confidence (e.g. ipTM 0.25) not stated | Putative model presented as fact | `meta.confidence` + `confidence_cutoff` automatically append "putative" to the caption; `audit` warns when confidence is missing |
 | A generic "polar contact" label lumped together salt bridges, H-bonds and apolar contacts | Chemically distinct interactions conflated | Seven mutually exclusive geometry classes with configurable thresholds; `analysis.hydrogen_proxy_note` states the heavy-atom limitation |
+| Backbone amide N / carbonyl O omitted from the donor–acceptor set | Backbone hydrogen bonds silently labelled `vdw` or `polar_o` | Backbone N/O included by default (`include_backbone_hbond`); `pymol-if check` audits labels and reports `backbone_hbond_mislabelled` |
+| A TSV distance rounded to three decimals crossed a 3.5 Å cutoff | False pass/fail at the hydrogen-bond boundary | `pymol-if check --atoms` recomputes distance from XYZ; `--boundary-tolerance` downgrades cutoff-adjacent rounding to a warning |
 | Bait-side panels were read as if the partner also had exactly four regions | False biological claim | `audit` reports partner-side native clusters and warns when they outnumber the panels; `analysis.partner_annotation` lists the partner residues per panel |
 | A dense pair list ran into the fixed bottom legend | Unreadable panel | `analysis.pair_table_columns` splits the list; the in-panel key wraps and the list stops above it |
 
@@ -100,6 +102,40 @@ bond can then only be reported as a **heavy-atom donor–acceptor proximity**
 Do not write "D–H···A" or "hydrogen bond confirmed" in a caption derived from a
 hydrogen-less model.
 
+### Backbone donors and the independent bond check
+
+The donor/acceptor sets include the **backbone amide N of every residue except
+PRO** and the **backbone carbonyl O**, in addition to the side-chain atoms.
+A side-chain-only classifier misses backbone hydrogen bonds and relegates them
+to `vdw` or `polar_o` — a systematic error that is invisible when the same
+classifier audits its own output.
+
+`pymol-if check` is deliberately independent: it re-derives each class from
+residue/atom names and distance and reports disagreements. It catches:
+
+- `backbone_hbond_mislabelled` — a backbone N/O hydrogen bond sitting in
+  `vdw`/`polar_o`/`other`;
+- `hbond_invalid`, `salt_invalid`, `hydrophobic_invalid` — a label whose
+  chemistry or distance does not support it;
+- `hbond_missing`, `label_mismatch` — other inconsistencies.
+
+```bash
+pymol-if check --config config.json --strict                 # table distances
+pymol-if check --config config.json --atoms atoms.json --strict  # raw XYZ distances
+pymol-if check --config config.json --boundary-tolerance 0.01     # rounding-tolerant
+```
+
+For the authoritative audit supply `--atoms` (or `analysis.atoms_json`) so
+distances come from coordinates. The rounded TSV value is a known trap:
+3.5003 Å becomes 3.500 Å at three decimals and appears to cross the 3.5 Å
+cutoff. If you must use the rounded table, set `--boundary-tolerance` so a
+cutoff-adjacent disagreement is a warning instead of a hard error. Set
+`analysis.include_backbone_hbond: false` only when reproducing a legacy
+side-chain-only result.
+
+The synthetic demo `examples/demo_audit_config.json` contains one deliberate
+backbone mislabel; `check --strict` exits non-zero and names that row.
+
 ## Legend and caption consistency
 
 The bond legend is generated from `style.legend_bonds`. Each entry's label
@@ -152,14 +188,16 @@ resolution but does not change how much of the canvas the molecule fills.
 Before exporting a figure intended for a manuscript:
 
 1. `pymol-if audit --config ... --gap ...` — read every warning.
-2. Confirm both chain display names are the real protein names.
-3. Confirm each region's domain annotation against sequence/motif evidence.
-4. Confirm every drawn bond class appears in the legend with the right colour.
-5. Confirm low-confidence models are labelled putative.
-6. If geometry classification is on, confirm the caption states that H-bonds
+2. `pymol-if check --config ... --atoms atoms.json --strict` — zero label errors;
+   if no coordinate dump exists, use `--boundary-tolerance` and read warnings.
+3. Confirm both chain display names are the real protein names.
+4. Confirm each region's domain annotation against sequence/motif evidence.
+5. Confirm every drawn bond class appears in the legend with the right colour.
+6. Confirm low-confidence models are labelled putative.
+7. If geometry classification is on, confirm the caption states that H-bonds
    are heavy-atom proxies and that thresholds match the intended analysis.
-7. Confirm the partner-side cluster count is reported and that the panels are
+8. Confirm the partner-side cluster count is reported and that the panels are
    not described as partner-side segments.
-8. Inspect the footer and every panel at full resolution; captions grow with
+9. Inspect the footer and every panel at full resolution; captions grow with
    the number of metadata lines and dense pair lists may need
    `pair_table_columns: 3`.

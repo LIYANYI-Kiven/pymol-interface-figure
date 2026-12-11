@@ -26,6 +26,15 @@ residue, chain or project-specific data is bundled**.
 - Optional geometry-based classification into seven mutually exclusive classes
   (salt bridge, heavy-atom H-bond proxy, other polar, hydrophobic, van der
   Waals, clash, other) with user-defined thresholds and chemistry groups.
+  Hydrogen-bond donors/acceptors include the **backbone amide N (except Pro)
+  and carbonyl O** by default — omitting them systematically mislabels backbone
+  hydrogen bonds as van der Waals contacts.
+- `pymol-if check`: an independent post-hoc chemical-bond audit that re-derives
+  every label from residue/atom names and compares it with the assigned class.
+  It flags backbone hydrogen bonds hidden in `vdw`/`polar_o`, invalid salt
+  bridges and mislabelled hydrophobic contacts, and can recompute distances
+  from original XYZ to avoid cutoff rounding errors. `--strict` exits non-zero
+  on any error.
 - Per-panel partner-side residue annotation with automatic wrapping, so a bait
   partition is never mistaken for a partner partition. Pair tables accept a
   configurable column count to prevent overflow on dense panels.
@@ -34,8 +43,8 @@ residue, chain or project-specific data is bundled**.
 - PyMOL ray-traced structures with a translucent context cartoon; PIL-based
   vector overlays for dashed bonds, collision-aware labels and pair tables.
 - PNG / TIFF / PDF / SVG export at configurable DPI.
-- 31 unit tests plus a fully synthetic demo that runs end-to-end without any
-  external data.
+- 40 unit tests plus two fully synthetic demos (render + bond audit) that run
+  without any external data.
 
 ## Install
 
@@ -58,6 +67,10 @@ python examples/make_demo.py
 
 # 2. render it
 pymol-if render --config examples/demo_config.json --out examples/demo_output
+
+# 3. audit the demo contact labels (the demo deliberately mislabels one
+#    backbone hydrogen bond as 'vdw'; check should flag it and FAIL)
+pymol-if check --config examples/demo_audit_config.json --strict
 ```
 
 Available CLI commands:
@@ -65,6 +78,8 @@ Available CLI commands:
 ```bash
 pymol-if render --config CONFIG.json --out DIR [--export png tiff pdf svg]
 pymol-if audit --config CONFIG.json [--gap 8] [--out qc.json] [--strict]
+pymol-if check --config CONFIG.json [--atoms ATOMS.json]
+               [--boundary-tolerance 0.01] [--out qc.json] [--strict]
 pymol-if styles
 pymol-if scaffold --out DIR
 ```
@@ -74,6 +89,15 @@ chains, how the bait clusters relate to the declared regions, and missing names,
 domain annotations or confidence values. It warns when the partner side has
 more clusters than there are panels, so a bait-side display partition is never
 silently read as a partner-side partition. `--strict` exits non-zero on warnings.
+
+`check` is a **label-level** audit run after classification. It independently
+re-derives each interaction class from residue/atom names plus distance, so it
+catches errors a classifier cannot see in its own output. In particular it
+reports `backbone_hbond_mislabelled` when an amide-N/carbonyl-O contact sits in
+`vdw` or `polar_o`. Supply `--atoms` (a JSON list of atoms with `xyz`) to
+recompute distances from coordinates instead of the rounded TSV value: a
+3.5003 Å contact rounded to 3.500 Å would otherwise appear to cross the 3.5 Å
+hydrogen-bond cutoff. Use `--strict` in CI to fail the build on any error.
 
 ## Configuration
 
@@ -90,6 +114,10 @@ A config JSON has five top-level keys (`analysis` is optional):
   "style":     { "... StyleConfig fields ..." },
   "analysis":  { "classify_from_atoms": true,
                  "hydrogen_proxy_note": "H-bonds are heavy-atom proxies.",
+                 "include_backbone_hbond": true,
+                 "atoms_json": "atoms.json",
+                 "donor_atoms": {"TRP": ["NE1"]},
+                 "acceptor_atoms": {},
                  "partner_annotation": true, "pair_table_columns": 3 },
   "regions":   [ { "id": "R1", "label": "Region 1", "lo": 10, "hi": 30,
                    "chain_b": "B", "chain_a": "A", "typed_only": false } ],
@@ -104,7 +132,11 @@ uses. `kind_aliases` maps your interaction-type strings to the canonical
 classes `salt`, `hbond`, `polar_o`, `hydrophobic`, `vdw`, `clash`, `other`
 (`polar` is kept as a legacy alias). When `analysis.classify_from_atoms` is
 enabled, the class is computed from residue names, atom names and distance
-instead of the `kind` column; see `docs/DATA_FORMAT.md`.
+instead of the `kind` column; see `docs/DATA_FORMAT.md`. `include_backbone_hbond`
+(default `true`) adds backbone amide N (Pro excluded) and carbonyl O to the
+hydrogen-bond donor/acceptor sets; `donor_atoms` / `acceptor_atoms` let you add
+or override residue-specific entries. `atoms_json` points `pymol-if check` at an
+atom coordinate dump for raw-distance auditing.
 
 See `docs/DATA_FORMAT.md`, `docs/STYLES.md` and, before any manuscript export,
 `docs/QC_AND_ANNOTATION.md` — the last one documents the naming, domain,
@@ -148,6 +180,8 @@ PYTHONPATH=src python -m unittest discover -s tests -v
 PYTHONPATH=src python examples/make_demo.py
 PYTHONPATH=src python -m pymol_if.cli audit \
   --config examples/demo_config.json --gap 2
+PYTHONPATH=src python -m pymol_if.cli check \
+  --config examples/demo_audit_config.json --strict   # expected to FAIL: one deliberate mislabel
 PYTHONPATH=src python -m pymol_if.cli render \
   --config examples/demo_config.json --out /tmp/pymol-if-demo --export png
 ```

@@ -314,5 +314,126 @@ class TestRefinedLayout(unittest.TestCase):
         self.assertIn("partner clusters", report.text())
 
 
+class TestBondCheck(unittest.TestCase):
+    """Backbone-aware chemical-bond label audit (v0.3.1)."""
+
+    def _cols(self):
+        return {k: k for k in (
+            "bait_chain", "bait_resi", "bait_atom", "bait_resn",
+            "partner_chain", "partner_resi", "partner_atom", "partner_resn",
+            "distance", "kind")}
+
+    def _aliases(self):
+        from pymol_if.config import FigureConfig as FC
+        return dict(FC.__dataclass_fields__["kind_aliases"].default_factory())
+
+    def test_backbone_donor_and_acceptor(self):
+        from pymol_if.classify import is_donor, is_acceptor
+        self.assertTrue(is_donor({"resn": "GLY", "name": "N"}))
+        self.assertFalse(is_donor({"resn": "PRO", "name": "N"}))
+        self.assertTrue(is_acceptor({"resn": "ALA", "name": "O"}))
+        self.assertFalse(is_acceptor({"resn": "ALA", "name": "CA"}))
+        # legacy mode drops backbone
+        self.assertFalse(is_donor({"resn": "GLY", "name": "N"}, include_backbone=False))
+        self.assertFalse(is_acceptor({"resn": "ALA", "name": "O"}, include_backbone=False))
+
+    def test_backbone_hbond_reclassified(self):
+        from pymol_if.classify import classify_atom_pair
+        a, b = {"resn": "GLU", "name": "OE1"}, {"resn": "LYS", "name": "N"}
+        self.assertEqual(classify_atom_pair(a, b, 2.72), "hbond")
+        self.assertEqual(classify_atom_pair(a, b, 2.72, include_backbone=False), "vdw")
+
+    def test_check_flags_backbone_mislabel(self):
+        from pymol_if.check import check_contacts
+        rows = [
+            {"bait_chain": "B", "bait_resi": "10", "bait_resn": "GLU", "bait_atom": "OE1",
+             "partner_chain": "A", "partner_resi": "100", "partner_resn": "LYS", "partner_atom": "N",
+             "distance": "2.72", "kind": "vdw"},
+            {"bait_chain": "B", "bait_resi": "11", "bait_resn": "LYS", "bait_atom": "NZ",
+             "partner_chain": "A", "partner_resi": "101", "partner_resn": "ASP", "partner_atom": "OD1",
+             "distance": "2.90", "kind": "salt"},
+        ]
+        report = check_contacts(rows, self._cols(), self._aliases())
+        self.assertFalse(report.ok)
+        self.assertEqual(len(report.errors), 1)
+        self.assertEqual(report.issues[0].category, "backbone_hbond_mislabelled")
+        self.assertEqual(report.issues[0].expected, "hbond")
+        self.assertEqual(report.counts()["backbone_hbond_mislabelled"], 1)
+
+    def test_check_legacy_mode_hides_backbone(self):
+        from pymol_if.check import check_contacts
+        rows = [
+            {"bait_chain": "B", "bait_resi": "10", "bait_resn": "GLU", "bait_atom": "OE1",
+             "partner_chain": "A", "partner_resi": "100", "partner_resn": "LYS", "partner_atom": "N",
+             "distance": "2.72", "kind": "vdw"},
+        ]
+        report = check_contacts(rows, self._cols(), self._aliases(),
+                                include_backbone=False)
+        self.assertTrue(report.ok)
+
+    def test_check_all_correct_labels_pass(self):
+        from pymol_if.check import check_contacts
+        rows = [
+            {"bait_chain": "B", "bait_resi": "11", "bait_resn": "LYS", "bait_atom": "NZ",
+             "partner_chain": "A", "partner_resi": "101", "partner_resn": "ASP", "partner_atom": "OD1",
+             "distance": "2.90", "kind": "salt"},
+            {"bait_chain": "B", "bait_resi": "12", "bait_resn": "SER", "bait_atom": "OG",
+             "partner_chain": "A", "partner_resi": "102", "partner_resn": "GLN", "partner_atom": "OE1",
+             "distance": "3.10", "kind": "hbond"},
+            {"bait_chain": "B", "bait_resi": "13", "bait_resn": "LEU", "bait_atom": "CD1",
+             "partner_chain": "A", "partner_resi": "103", "partner_resn": "VAL", "partner_atom": "CG1",
+             "distance": "4.20", "kind": "hydrophobic"},
+        ]
+        report = check_contacts(rows, self._cols(), self._aliases())
+        self.assertTrue(report.ok)
+        self.assertEqual(report.n_checked, 3)
+
+    def test_boundary_tolerance_downgrades_to_warning(self):
+        from pymol_if.check import check_contacts
+        # 3.500 A on the hbond cutoff: with tolerance this is a warning, not error.
+        rows = [
+            {"bait_chain": "B", "bait_resi": "9", "bait_resn": "GLY", "bait_atom": "O",
+             "partner_chain": "A", "partner_resi": "99", "partner_resn": "ASN", "partner_atom": "ND2",
+             "distance": "3.500", "kind": "hbond"},
+        ]
+        report = check_contacts(rows, self._cols(), self._aliases(),
+                                boundary_tolerance=0.01)
+        self.assertTrue(report.ok)
+        self.assertTrue(all(i.severity == "warning" for i in report.issues))
+
+    def test_raw_coordinates_override_rounded_distance(self):
+        from pymol_if.check import check_contacts
+        # TSV says 3.500 but raw coordinates give 3.5003 -> polar_o, not hbond.
+        lookup = {("B", 9, "O"): [0.0, 0.0, 0.0],
+                  ("A", 99, "ND2"): [0.0, 0.0, 3.5003]}
+        rows = [
+            {"bait_chain": "B", "bait_resi": "9", "bait_resn": "GLY", "bait_atom": "O",
+             "partner_chain": "A", "partner_resi": "99", "partner_resn": "ASN", "partner_atom": "ND2",
+             "distance": "3.500", "kind": "polar_o"},
+        ]
+        report = check_contacts(rows, self._cols(), self._aliases(),
+                                coordinate_lookup=lookup)
+        self.assertTrue(report.used_raw_coordinates)
+        self.assertTrue(report.ok)   # raw 3.5003 keeps polar_o correct
+
+    def test_check_from_config_demo(self):
+        from pymol_if.check import check_from_config
+        cfg = FigureConfig.from_json(os.path.join(ROOT, "examples", "demo_audit_config.json"))
+        report = check_from_config(cfg)
+        self.assertFalse(report.ok)
+        self.assertIn("backbone_hbond_mislabelled", report.counts())
+
+    def test_report_serialisation(self):
+        from pymol_if.check import BondCheckReport, BondIssue
+        r = BondCheckReport(n_checked=1)
+        r.issues.append(BondIssue(2, "GLU10:OE1", "LYS100:N", 2.72,
+                                  "vdw", "hbond", "backbone_hbond_mislabelled",
+                                  "backbone", "error"))
+        d = r.to_dict()
+        self.assertFalse(d["pass"])
+        self.assertEqual(d["n_errors"], 1)
+        self.assertIn("FAIL", r.text())
+
+
 if __name__ == "__main__":
     unittest.main()

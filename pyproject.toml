@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pymol-if"
-version = "0.3.0"
+version = "0.3.1"
 description = "Configurable PyMOL + PIL protein-interface figure framework"
 readme = "README.md"
 requires-python = ">=3.9"

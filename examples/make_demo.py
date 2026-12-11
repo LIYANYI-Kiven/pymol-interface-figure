@@ -149,9 +149,44 @@ def main():
     with open(os.path.join(ROOT, "examples", "demo_config.json"), "w",
               encoding="utf-8") as fh:
         json.dump(config, fh, indent=2)
+
+    # --- Audit demo: a small synthetic contact table whose labels are almost
+    # all correct, EXCEPT one backbone hydrogen bond deliberately labelled
+    # 'vdw'. `pymol-if check` should flag exactly that row so users can see the
+    # checker catches the classic side-chain-only blind spot. No real data.
+    audit_rows = [
+        {"bait_chain": "B", "bait_resi": 10, "bait_resn": "GLU", "bait_atom": "OE1",
+         "partner_chain": "A", "partner_resi": 100, "partner_resn": "LYS", "partner_atom": "N",
+         "distance": "2.72", "kind": "vdw"},  # intentional mislabel -> hbond
+        {"bait_chain": "B", "bait_resi": 11, "bait_resn": "LYS", "bait_atom": "NZ",
+         "partner_chain": "A", "partner_resi": 101, "partner_resn": "ASP", "partner_atom": "OD1",
+         "distance": "2.90", "kind": "salt"},
+        {"bait_chain": "B", "bait_resi": 12, "bait_resn": "SER", "bait_atom": "OG",
+         "partner_chain": "A", "partner_resi": 102, "partner_resn": "GLN", "partner_atom": "OE1",
+         "distance": "3.10", "kind": "hbond"},
+        {"bait_chain": "B", "bait_resi": 13, "bait_resn": "LEU", "bait_atom": "CD1",
+         "partner_chain": "A", "partner_resi": 103, "partner_resn": "VAL", "partner_atom": "CG1",
+         "distance": "4.20", "kind": "hydrophobic"},
+    ]
+    audit_tsv = os.path.join(OUT, "demo_audit_contacts.tsv")
+    with open(audit_tsv, "w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(audit_rows[0].keys()), delimiter="\t")
+        w.writeheader()
+        w.writerows(audit_rows)
+    audit_config = {
+        "structure": "demo_data/demo.pdb",
+        "contacts": "demo_data/demo_audit_contacts.tsv",
+        "analysis": {"include_backbone_hbond": True},
+    }
+    audit_cfg_path = os.path.join(ROOT, "examples", "demo_audit_config.json")
+    with open(audit_cfg_path, "w", encoding="utf-8") as fh:
+        json.dump(audit_config, fh, indent=2)
+
     print("wrote", pdb)
     print("wrote", tsv)
     print("wrote", os.path.join(ROOT, "examples", "demo_config.json"))
+    print("wrote", audit_tsv)
+    print("wrote", audit_cfg_path)
 
 
 if __name__ == "__main__":

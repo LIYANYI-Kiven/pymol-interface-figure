@@ -19,6 +19,11 @@ One row per atom pair. The default delimiter is a tab. Required roles:
 | `distance` | interatomic distance | `2.76` |
 | `kind` | interaction type string | `putative_salt_bridge` |
 
+For the chemical-bond audit (`pymol-if check`) the table also needs residue-name
+columns `bait_resn` / `partner_resn` (mapped via `analysis.atom_columns`) so the
+checker can reconstruct donor/acceptor chemistry. If an atom coordinate JSON is
+supplied, distances are recomputed from XYZ rather than trusting `distance`.
+
 If your columns are named differently, override `columns`, e.g.:
 
 ```json
@@ -50,7 +55,7 @@ A class can be assigned in two ways:
 | Canonical class | Default aliases | Geometry when computed | Rendered as |
 |---|---|---|---|
 | `salt` | `salt`, `salt_bridge`, `putative_salt_bridge` | opposite-charge side chains ≤4.0 Å | dashed line |
-| `hbond` | `hydrogen_bond`, `hbond` | donor–acceptor heavy atoms ≤3.5 Å (proxy) | dashed line |
+| `hbond` | `hydrogen_bond`, `hbond` | donor–acceptor heavy atoms ≤3.5 Å (proxy), including backbone N/O | dashed line |
 | `polar_o` | `polar_other`, `polar_o` | N/O involved ≤4.0 Å, no donor geometry | dashed line |
 | `hydrophobic` | `hydrophobic` | apolar C/C or C/S ≤4.5 Å | dashed line |
 | `vdw` | `van_der_waals`, `vdw` | d ≤ Σ(vdW radii)+0.4 Å | dashed line |
@@ -71,6 +76,16 @@ Each class takes its colour **only** from `style.<kind>`; the legend swatch is
 generated from the same value, so the caption cannot disagree with the drawn
 bonds. See `docs/STYLES.md`. Hydrogen bonds are *heavy-atom proxies*: if the
 model contains no hydrogens, state this via `analysis.hydrogen_proxy_note`.
+
+**Backbone donors / acceptors.** The default hydrogen-bond donor set contains
+the side-chain donors plus the backbone amide `N` of every residue except
+`PRO` (proline has no amide proton); the acceptor set contains the side-chain
+acceptors plus the backbone carbonyl `O`. Omitting these is the single most
+common cause of backbone hydrogen bonds being mislabelled as `vdw` or
+`polar_o`. Set `analysis.include_backbone_hbond: false` only to reproduce a
+legacy side-chain-only comparison. Residue-specific donors/acceptors can be
+added with `analysis.donor_atoms` / `analysis.acceptor_atoms`
+(`{"TRP": ["NE1"]}`).
 
 ## Regions
 
@@ -132,6 +147,10 @@ three-class configurations render unchanged.
     "hydrophobic": 4.5, "vdw_tolerance": 0.4, "clash": 2.0
   },
   "hydrogen_proxy_note": "No hydrogens in the model; hydrogen bonds are heavy-atom proxies.",
+  "include_backbone_hbond": true,
+  "donor_atoms": {"TRP": ["NE1"]},
+  "acceptor_atoms": {},
+  "atoms_json": "atoms.json",
   "partner_annotation": true,
   "partner_annotation_label": "Partner residues",
   "partner_annotation_font": 19,
@@ -153,8 +172,44 @@ three-class configurations render unchanged.
 - `hydrogen_proxy_note` and `region_partition_note` are emitted verbatim into
   the footer caption; `audit` warns when geometry classification is enabled
   without the former.
+- `include_backbone_hbond` (default `true`) controls the backbone N/O donation
+  described above; `donor_atoms` / `acceptor_atoms` add or override
+  residue-specific entries.
+- `atoms_json` is used **only** by `pymol-if check`: it points to a JSON list of
+  atoms (`chain`, `resi`, `resn`, `name`, `xyz`) so the checker can recompute a
+  distance from coordinates. It is not needed for rendering.
 
 ## Coordinates
 
 Atom coordinates are read from the loaded PyMOL object. Residue names for
-labels come from the same object. No external atom JSON is required.
+labels come from the same object. No external atom JSON is required for drawing.
+
+## Chemical-bond audit (`pymol-if check`)
+
+`check` is a post-hoc, independent label audit. It re-derives the class of each
+contact row from residue/atom names plus distance and compares it with the
+supplied `kind` label, reporting:
+
+| Category | Meaning |
+|---|---|
+| `backbone_hbond_mislabelled` | backbone N/O hydrogen bond labelled `vdw`/`polar_o`/`other` |
+| `hbond_missing` | other donor–acceptor pair not labelled `hbond` |
+| `hbond_invalid` | labelled `hbond` but no valid donor–acceptor geometry |
+| `salt_invalid` | labelled `salt` but charges or distance do not support it |
+| `hydrophobic_invalid` | labelled `hydrophobic` but atoms are not apolar |
+| `label_mismatch` | any other disagreement |
+
+```bash
+pymol-if check --config CONFIG.json [--atoms ATOMS.json]
+               [--boundary-tolerance 0.01] [--out qc.json] [--strict]
+```
+
+- Without `--atoms`, the audit uses the rounded `distance` column. A contact
+  within `--boundary-tolerance` of a cutoff is downgraded to a **warning** so
+  three-decimal rounding (e.g. 3.5003 → 3.500 Å) is not reported as an error.
+- With `--atoms` (or `analysis.atoms_json`), distances come from XYZ. Use this
+  for the authoritative audit.
+- `--strict` exits with status 1 if any error is present, suitable for CI.
+- `examples/demo_audit_config.json` + `examples/demo_data/demo_audit_contacts.tsv`
+  form a synthetic demo with one deliberate backbone mislabel; `check` flags
+  exactly that row.

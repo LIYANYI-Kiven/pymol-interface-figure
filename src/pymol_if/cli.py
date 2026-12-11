@@ -39,6 +39,22 @@ def _cmd_render(args):
         print(f"{name}: {path}")
 
 
+def _cmd_check(args):
+    """Independent chemical-bond label audit (backbone H-bond aware)."""
+    from .config import FigureConfig
+    from .check import check_from_config
+    config = FigureConfig.from_json(args.config)
+    report = check_from_config(config, args.atoms, args.boundary_tolerance)
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as fh:
+            json.dump(report.to_dict(), fh, indent=2, ensure_ascii=False)
+        print(f"report: {args.out}")
+    print(report.text())
+    if args.strict and not report.ok:
+        return 1
+    return 0
+
+
 def _cmd_styles(args):
     root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                         "styles")
@@ -83,6 +99,17 @@ def main(argv=None):
     p.add_argument("--strict", action="store_true",
                    help="exit with status 1 when warnings are present")
     p.set_defaults(func=_cmd_audit)
+
+    p = sub.add_parser("check", help="audit interaction labels against independent chemistry")
+    p.add_argument("--config", required=True, help="path to FigureConfig JSON")
+    p.add_argument("--atoms", default=None,
+                   help="atom coordinate JSON for raw-distance audit (overrides analysis.atoms_json)")
+    p.add_argument("--boundary-tolerance", type=float, default=0.0,
+                   help="downgrade cutoff-adjacent label mismatches to warnings (A)")
+    p.add_argument("--out", default=None, help="optional JSON report path")
+    p.add_argument("--strict", action="store_true",
+                   help="exit with status 1 when the audit fails")
+    p.set_defaults(func=_cmd_check)
 
     p = sub.add_parser("styles", help="list bundled style presets")
     p.set_defaults(func=_cmd_styles)

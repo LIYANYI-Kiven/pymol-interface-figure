@@ -212,6 +212,15 @@ class AnalysisConfig:
     thresholds: Dict[str, float] = field(default_factory=dict)
     positive_atoms: Dict[str, List[str]] = field(default_factory=dict)
     negative_atoms: Dict[str, List[str]] = field(default_factory=dict)
+    # Optional overrides for the hydrogen-bond donor / acceptor lists. Each is
+    # a mapping residue-name -> [atom names]; an empty mapping uses the built-in
+    # side-chain set. Backbone N/O are added unless include_backbone is False.
+    donor_atoms: Dict[str, List[str]] = field(default_factory=dict)
+    acceptor_atoms: Dict[str, List[str]] = field(default_factory=dict)
+    include_backbone_hbond: bool = True
+    # Optional atom coordinate JSON (list of {chain,resi,resn,name,xyz}) used by
+    # `pymol-if check` to recompute distances from XYZ and avoid TSV rounding.
+    atoms_json: str = ""
     hydrogen_proxy_note: str = ""
     partner_annotation: bool = False
     partner_annotation_label: str = "Partner residues"
